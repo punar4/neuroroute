@@ -1,10 +1,72 @@
+<div align="center">
+
 # NeuroRoute
 
-**A self-optimizing AI inference router. Every request gets its own computational pathway: which model runs, whether to retrieve, whether to look at an image, whether to call a tool, whether a second model should check the answer, how much compute to spend, and when to stop.**
+### Every AI request gets its own pathway: cheap where it can be, careful where it must be.
 
-*In simple words: NeuroRoute is a smart dispatcher for AI. Easy questions go to a small, fast, cheap model; hard or risky ones get a bigger model plus a second opinion, the way a hospital triages patients instead of sending everyone to the senior surgeon.*
+[![tests](https://github.com/punar4/neuroroute/actions/workflows/ci.yml/badge.svg)](https://github.com/punar4/neuroroute/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+![OpenAI-compatible API](https://img.shields.io/badge/API-OpenAI--compatible-black)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-Built for SNH'26 (SpectoV National Hackathon), AI track, problem **02SNH-AI-02 NeuroRoute: Self-Optimizing AI Inference Architecture**.
+[**Demo video**](https://youtu.be/tJ1UqWVmnC8) &nbsp;|&nbsp; [For judges](#for-judges-a-60-second-tour) &nbsp;|&nbsp; [Results](#results-49-held-out-requests-budget-05) &nbsp;|&nbsp; [How it works](#how-it-works) &nbsp;|&nbsp; [Quickstart](#quickstart) &nbsp;|&nbsp; [API](#drop-in-openai-compatible-api)
+
+<a href="https://youtu.be/tJ1UqWVmnC8"><img src="https://img.youtube.com/vi/tJ1UqWVmnC8/hqdefault.jpg" alt="Watch the NeuroRoute demo" width="640"></a>
+
+<sub>Built for SNH'26 (SpectoV National Hackathon), AI track, problem <b>SNH-AI-02: Self-Optimizing AI Inference Architecture</b></sub>
+
+</div>
+
+---
+
+> **In simple words:** NeuroRoute is a smart dispatcher for AI. Easy questions go to a small, fast, cheap model; hard or risky ones get a bigger model plus a second opinion, the way a hospital triages patients instead of sending everyone to the senior surgeon.
+
+## For judges: a 60-second tour
+
+1. **Watch** the [demo video](https://youtu.be/tJ1UqWVmnC8).
+2. **Check the requirements** in the two tables below: every decision and every expected output from SNH-AI-02, with where it lives in the code.
+3. **See the evidence** in [Results](#results-49-held-out-requests-budget-05): a held-out benchmark against fixed pipelines, with honest limits.
+4. **Run it yourself with no API keys** (simulated models, about a minute):
+   ```bash
+   git clone https://github.com/punar4/neuroroute && cd neuroroute
+   python -m pip install -r requirements-dev.txt && python -m pytest -q && python -m uvicorn neuroroute.api:app --port 8000
+   ```
+   Then open http://localhost:8000.
+
+## At a glance
+
+| | |
+| --- | --- |
+| **93.9%** accuracy on 49 held-out requests | vs **73.5%** for always using the large model |
+| **67% lower cost** than always-large | 95% bootstrap interval: 57% to 78% |
+| **1.4 ms** to decide each route | before any model call |
+| **0 model calls** for repeated questions | semantic cache |
+| **38 tests**, Docker, CI | runs fully offline in mock mode |
+
+## What it decides, for every request
+
+The problem statement asks a system to decide seven things per input. NeuroRoute decides all seven:
+
+| Decision | How NeuroRoute makes it |
+| --- | --- |
+| Which model should run? | kNN over past outcomes predicts each tier's chance of success; the planner picks the best quality-per-cost tier |
+| Is retrieval needed? | a `retrieve` step joins only for knowledge-base questions (top 3 passages, 6 for multi-part ones) |
+| Is vision or audio needed? | `vision` and `transcribe` steps join when an image or voice note is attached |
+| Should a tool run? | a Python arithmetic check recomputes the maths in an answer |
+| Should another model verify? | high-risk requests get a checker from a different model family |
+| How much budget to spend? | a budget knob sets how heavily cost is weighed (λ) |
+| When to stop? | a calibrated confidence bar: stop, escalate a tier, or abstain honestly |
+
+## Expected output from SNH-AI-02, point by point
+
+| The problem asks teams to demonstrate | Where it is in NeuroRoute |
+| --- | --- |
+| At least 3 computational components/models | 3 model tiers (gpt-oss-20b, gpt-oss-120b, Hermes 4 405B), plus a vision model, a cross-family verifier, speech-to-text, embeddings and a Python tool (`config/models.yaml`) |
+| Dynamic routing | per-request estimator and graph planner (`neuroroute/estimator.py`, `neuroroute/planner.py`) |
+| Confidence estimation | 7 signals, isotonic calibration, conformal thresholds (`neuroroute/confidence.py`, `neuroroute/calibrate.py`) |
+| Cost/latency tracking | cost, latency and routing overhead on every response, plus the Usage tab and `/v1/stats` (`neuroroute/router.py`, `neuroroute/store.py`) |
+| Automatic escalation | escalates a tier only when the expected gain is worth the cost, or abstains (`neuroroute/router.py`) |
+| Measurable improvement over a fixed pipeline | vs always-large: +20 points accuracy at 67% lower cost on held-out data ([Results](#results-49-held-out-requests-budget-05)) |
 
 <!-- RESULTS:START -->
 ## Results (49 held-out requests, budget 0.5)
@@ -46,12 +108,20 @@ Most AI apps send every request through one fixed path: `input -> model -> outpu
 
 ## How it works
 
-```
-request ─► signals ─► semantic cache ─► estimator ─► graph planner ─► executor ─► confidence check ─┬─► answer
-                         (hit = 0 calls)   (kNN + rules)  (DAG + budget)   (parallel)                 │
-                                                                                                      └─► escalate to the next tier, or abstain
-                         ▲                                                                            │
-                         └───────────── self-calibration: logged outcomes retune thresholds ◄─────────┘
+```mermaid
+flowchart LR
+    A([Request: text, image or voice]) --> B[Signals<br/>no model call]
+    B --> C{Semantic<br/>cache}
+    C -- hit --> Z([Answer<br/>0 model calls])
+    C -- miss --> D[Complexity estimator<br/>kNN over past outcomes]
+    D --> E[Graph planner<br/>model, tools, budget]
+    E --> F[Executor<br/>independent steps in parallel]
+    F --> G{Calibrated<br/>confidence}
+    G -- clears the bar --> Y([Answer with sources])
+    G -- below, budget left --> H[Escalate a tier]
+    H --> F
+    G -- below, no budget --> X([Honest abstain])
+    Y -. user feedback .-> D
 ```
 
 | Stage | What it does | File |
@@ -67,21 +137,22 @@ request ─► signals ─► semantic cache ─► estimator ─► graph plann
 
 ### Three pathways from the problem statement
 
-| Request | Pathway |
-| --- | --- |
-| "Hi! Are you open on Sundays?" | small model → stop |
-| "How long does an international refund take?" | retrieve → small/medium model → grounding check |
-| "A payment I never made, 5 days ago. What's my liability?" | retrieve → medium model → verifier → escalate to large if they disagree |
+| Request | Pathway (live run) | Latency | Cost per 1K requests |
+| --- | --- | ---: | ---: |
+| "Hi! Are you open on Sundays?" | small model → stop | 0.8 s | $0.02 |
+| "How long does a refund take for an international card payment?" | retrieve → medium model → grounding check | 0.7 s | $0.15 |
+| "A card payment of 8,400 I never made, 5 days ago. My liability?" | retrieve → medium model → cross-family verifier | 3.3 s | $0.40 |
+| "2,000 a month for 6 months, withdraw 3,500. What's left?" | retrieve → medium model → Python check | 1.2 s | $0.26 |
 
 ## Quickstart
 
 ```powershell
-git clone https://github.com/<you>/neuroroute; cd neuroroute
+git clone https://github.com/punar4/neuroroute; cd neuroroute
 python -m venv .venv; .venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
-pip install -r requirements-dev.txt
+python -m pip install -r requirements-dev.txt
 copy .env.example .env                                 # add GROQ_API_KEY and GEMINI_API_KEY (free); NEBIUS_API_KEY for the large tier
 python scripts/smoke_test.py                           # 4 live requests, 4 different pathways
-uvicorn neuroroute.api:app --port 8000                 # UI at http://localhost:8000
+python -m uvicorn neuroroute.api:app --port 8000       # UI at http://localhost:8000
 ```
 
 No keys? It still runs: without `GROQ_API_KEY` NeuroRoute uses simulated models (mock mode), so the UI, API and tests work offline.
@@ -185,7 +256,7 @@ Learned confidence combination (logistic regression on the signals) once there a
 
 Ideas this builds on: RouteLLM (LMSYS), FrugalGPT (Stanford), AutoMix (NeurIPS 2024), cascade routing (ETH Zurich, ICML 2025), Adaptive-RAG (NAACL 2024), "When Simple kNN Beats Complex Learned Routers" (2025) and kNN past-performance routing (EACL 2026), calibrated cascade routing with isotonic regression (UCCI, 2026), conformal LLM routing (ACL 2026), certainty-guided and conformal early stopping, vLLM Semantic Router, NVIDIA NeMo Switchyard. No code from these projects is included.
 
-Third-party services and data: Groq, Google AI Studio, Hugging Face (GSM8K, all-MiniLM-L6-v2), FastAPI, NumPy, Matplotlib, Pillow, Overpass font (via jsDelivr).
+Third-party services and data: Groq, Nebius Token Factory, Google AI Studio, Hugging Face (GSM8K, all-MiniLM-L6-v2), FastAPI, NumPy, Matplotlib, Pillow, Overpass font (via jsDelivr).
 
 AI coding assistants helped write parts of this code; every component is documented in `docs/CODE_TOUR.md` and I can explain all of it.
 
