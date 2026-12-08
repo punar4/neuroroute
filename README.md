@@ -6,10 +6,36 @@
 
 Built for SNH'26 (SpectoV National Hackathon), AI track, problem **02SNH-AI-02 NeuroRoute: Self-Optimizing AI Inference Architecture**.
 
-> **Results:** run the benchmark (below) and paste `results/table.md` and `results/pareto.png` here. The headline sentence is printed by `python -m eval.report`.
-
 <!-- RESULTS:START -->
-_Benchmark results go here._
+## Results (49 held-out requests, budget 0.5)
+
+**Against the large model:** NeuroRoute answered **93.9%** correctly versus **73.5%** for always using the large tier, at **67% lower cost** per request (95% bootstrap interval for the saving: 57% to 78%). Deciding each route took **1.4 ms** (median), before any model call.
+
+**Against the best single model:** on this benchmark the cheapest tier (gpt-oss-20b) was also the most accurate, at 95.9%, so "always small" is the best fixed policy here and NeuroRoute does not beat it: it is 2 points less accurate and costs more ($0.18 vs $0.10 per 1K requests). The extra spend is on purpose for high-risk questions (a second model checks them) and on images and some handbook questions, where it chose the medium tier. That choice did not pay off on this data and is the first thing to tune.
+
+**What this shows:** price and size did not predict quality. The large tier (Hermes 4 405B) cost more than 5 times as much per request as the small one and scored 22 points lower. A rule such as "hard question, biggest model" would have paid more for worse answers. NeuroRoute learned this from measured outcomes and sent 37 of 49 requests to the small model, escalating only 4%.
+
+| System | Accuracy | Cost / 1K requests | Escalated |
+| --- | ---: | ---: | ---: |
+| Always small (gpt-oss-20b) | 95.9% | $0.10 | |
+| Always medium (gpt-oss-120b) | 79.6% | $0.19 | |
+| Always large (Hermes 4 405B) | 73.5% | $0.57 | |
+| Random router | 83.0% | $0.29 | |
+| Oracle (cheapest correct tier) | 95.9% | $0.10 | |
+| **NeuroRoute (calibrated), budget 0.5** | **93.9%** | **$0.18** | 4% |
+
+| Slice (NeuroRoute) | Items | Accuracy | Cost / 1K | Final tier |
+| --- | ---: | ---: | ---: | --- |
+| Easy chat | 13 | 92% | $0.08 | small 13 |
+| Handbook (RAG) | 10 | 100% | $0.17 | small 6, medium 4 |
+| Hard reasoning | 3 | 100% | $0.08 | small 3 |
+| High-risk | 7 | 86% | $0.34 | small 2, medium 5 (+ verifier) |
+| Receipt images | 3 | 100% | $0.80 | medium 3 |
+| Maths (GSM8K) | 13 | 92% | $0.10 | small 13 |
+
+![Cost vs accuracy](results/pareto.png)
+
+Latency figures from this run are not reported, because most model calls were replayed from recordings. One test item failed to load, so the test set is 49, not 50.
 <!-- RESULTS:END -->
 
 ---
@@ -53,7 +79,7 @@ request ─► signals ─► semantic cache ─► estimator ─► graph plann
 git clone https://github.com/<you>/neuroroute; cd neuroroute
 python -m venv .venv; .venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
 pip install -r requirements-dev.txt
-copy .env.example .env                                 # add GROQ_API_KEY and GEMINI_API_KEY (both free)
+copy .env.example .env                                 # add GROQ_API_KEY and GEMINI_API_KEY (free); NEBIUS_API_KEY for the large tier
 python scripts/smoke_test.py                           # 4 live requests, 4 different pathways
 uvicorn neuroroute.api:app --port 8000                 # UI at http://localhost:8000
 ```
@@ -104,7 +130,7 @@ The response carries a `neuroroute` block (tier, confidence, escalations, cost, 
 python -m eval.build_dataset                              # data/eval.jsonl (+ GSM8K sample, receipt images)
 python -m eval.run_eval --tiers                           # every item at every tier: baselines + calibration data
 python -m neuroroute.calibrate --alpha 0.1 --delta 0.1    # isotonic curves, conformal thresholds, kNN memory
-python -m eval.run_eval --router --split test             # NeuroRoute at budgets 0.1-0.9
+python -m eval.run_eval --router --split test --budgets 0.5   # NeuroRoute (reported run); default runs budgets 0.1-0.9
 python -m eval.run_eval --router --split test --uncalibrated   # before calibration, for comparison
 python -m eval.report                                     # results/table.md, results/pareto.png, headline
 ```
@@ -117,7 +143,10 @@ Headline numbers come with **95% paired bootstrap intervals** (2,000 resamples o
 
 **Honest caveats:**
 - Costs are list-price equivalents (the free tiers cost nothing).
-- The LLM judge (Gemini 3.5 Flash) is the same model as the large tier and the same family as the verifier, so it may favour the large tier's answers (which, if anything, flatters the always-large baseline) and answers the verifier liked. Numeric slices use exact match and are immune; for the rest, spot-check a sample by hand and report agreement.
+- The LLM judge is Gemma 3 27B (Google), a different family from every tier it grades. It has not yet been checked against hand grading; numeric slices use exact match and don't depend on it.
+- Gemini 3.5 Flash was the planned large tier and judge, but its free daily quota ran out during the run, so both moved to Nebius (Hermes 4 405B, Gemma 3 27B). Results may differ with other models: the ranking of tiers is a finding about these models on this data, not in general.
+- Only one budget (0.5) was run on the test set; the full budget sweep and the before/after-calibration comparison are next.
+- Stored answers are re-graded from their first 600 characters.
 - GSM8K is public, so some models may have seen it in training; it measures relative routing, not absolute maths ability.
 - The confidence-signal weights are hand-set; isotonic calibration corrects their scale but not their mix.
 - 50 test items give wide intervals, and the conformal guarantee assumes future requests look like the calibration set.
@@ -128,9 +157,9 @@ Headline numbers come with **95% paired bootstrap intervals** (2,000 resamples o
 | --- | --- | --- | --- |
 | Small tier | gpt-oss-20b | Groq | 0.075 / 0.30 |
 | Medium tier | gpt-oss-120b | Groq | 0.15 / 0.60 |
-| Large tier | Gemini 3.5 Flash | Google AI Studio | 1.50 / 9.00 |
+| Large tier | Hermes 4 405B (Nous Research, Llama-based) | Nebius Token Factory | 1.00 / 3.00 |
 | Vision + verifier (runtime) | Gemini 3.5 Flash-Lite | Google AI Studio | 0.30 / 2.50 |
-| Judge (benchmark only) | Gemini 3.5 Flash | Google AI Studio | 1.50 / 9.00 |
+| Judge (benchmark only) | Gemma 3 27B | Nebius Token Factory | 0.10 / 0.30 |
 | Audio | Whisper large-v3-turbo | Groq | per hour of audio |
 | Embeddings | all-MiniLM-L6-v2 (local) | sentence-transformers | free |
 

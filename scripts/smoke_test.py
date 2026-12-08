@@ -1,8 +1,8 @@
-"""Live smoke test: three requests that should take three different pathways.
+"""Live smoke test: four requests that should take different different pathways.
 
     python scripts/smoke_test.py            # uses your .env keys (live mode)
 
-Prints each request's pathway, tier, confidence, cost and latency, so you can check the
+Prints each request's pathway, tier, confidence, cost, tokens and latency, so you can check the
 model IDs in config/models.yaml work before running the full benchmark.
 """
 import asyncio
@@ -34,6 +34,9 @@ async def main() -> None:
         print(f"  path: {' -> '.join(t.id for t in r.trace)}")
         print(f"  {r.status}, tier {r.tier_used}, confidence {r.confidence:.2f}, "
               f"${r.cost_usd * 1000:.4f} per 1K, {r.latency_ms:.0f} ms")
+        tin, tout = sum(t.tokens_in for t in r.trace), sum(t.tokens_out for t in r.trace)
+        print(f"  tokens: {tin} in, {tout} out   routing overhead {r.routing_overhead_ms or 0:.0f} ms   "
+              f"always-large would cost ${r.baseline_large_cost_usd * 1000:.4f} per 1K")
         print(f"  answer: {r.answer[:160]!r}")
         for e in errors:
             print(f"  ERROR {e}")

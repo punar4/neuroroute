@@ -1,0 +1,159 @@
+{
+  "split": "test",
+  "headline": "On 49 held-out requests, NeuroRoute kept 128% of the large model's accuracy (93.9% vs 73.5%) at a 67% lower cost per request, deciding each route in 1.4 ms (p50). 95% bootstrap intervals: accuracy kept 112 to 152%, cost saved 57 to 78%.",
+  "systems": [
+    {
+      "name": "Always small",
+      "n": 49,
+      "accuracy": 0.9591836734693877,
+      "avg_cost_usd": 0.00010090153061224489,
+      "p50_latency_ms": 8.7,
+      "p95_latency_ms": 3396.6,
+      "escalation_rate": null,
+      "p50_overhead_ms": null,
+      "abstain_rate": 0.0,
+      "tier": 1
+    },
+    {
+      "name": "Always medium",
+      "n": 49,
+      "accuracy": 0.7959183673469388,
+      "avg_cost_usd": 0.0001909377551020408,
+      "p50_latency_ms": 5.3,
+      "p95_latency_ms": 4120.5,
+      "escalation_rate": null,
+      "p50_overhead_ms": null,
+      "abstain_rate": 0.0,
+      "tier": 2
+    },
+    {
+      "name": "Always large",
+      "n": 49,
+      "accuracy": 0.7346938775510204,
+      "avg_cost_usd": 0.0005670510204081633,
+      "p50_latency_ms": 997.3,
+      "p95_latency_ms": 7217.4,
+      "escalation_rate": null,
+      "p50_overhead_ms": null,
+      "abstain_rate": 0.0,
+      "tier": 3
+    },
+    {
+      "name": "Random router",
+      "n": 49,
+      "accuracy": 0.8299319727891157,
+      "avg_cost_usd": 0.000286296768707483,
+      "p50_latency_ms": 337.09999999999997,
+      "p95_latency_ms": 7217.4,
+      "escalation_rate": null,
+      "abstain_rate": 0.0
+    },
+    {
+      "name": "Oracle (cheapest correct tier)",
+      "n": 49,
+      "accuracy": 0.9591836734693877,
+      "avg_cost_usd": 0.00010090153061224489,
+      "p50_latency_ms": 8.7,
+      "p95_latency_ms": 3396.6,
+      "escalation_rate": null,
+      "p50_overhead_ms": null,
+      "abstain_rate": 0.0,
+      "oracle": true
+    },
+    {
+      "name": "NeuroRoute (calibrated), budget 0.5",
+      "n": 49,
+      "accuracy": 0.9387755102040817,
+      "avg_cost_usd": 0.00018447102040816327,
+      "p50_latency_ms": 3.4,
+      "p95_latency_ms": 7070.7,
+      "escalation_rate": 0.04081632653061224,
+      "p50_overhead_ms": 1.37,
+      "abstain_rate": 0.0,
+      "budget": 0.5,
+      "hero": true
+    }
+  ],
+  "curves": {
+    "NeuroRoute (calibrated)": [
+      {
+        "name": "NeuroRoute (calibrated) @ budget 0.5",
+        "n": 49,
+        "accuracy": 0.9387755102040817,
+        "avg_cost_usd": 0.00018447102040816327,
+        "p50_latency_ms": 3.4,
+        "p95_latency_ms": 7070.7,
+        "escalation_rate": 0.04081632653061224,
+        "p50_overhead_ms": 1.37,
+        "abstain_rate": 0.0,
+        "budget": 0.5
+      }
+    ]
+  },
+  "by_slice": {
+    "easy": {
+      "n": 13,
+      "accuracy": 0.9230769230769231,
+      "avg_cost_usd": 7.872153846153845e-05,
+      "final_tier": {
+        "1": 13
+      }
+    },
+    "handbook": {
+      "n": 10,
+      "accuracy": 1.0,
+      "avg_cost_usd": 0.00017299400000000002,
+      "final_tier": {
+        "1": 6,
+        "2": 4
+      }
+    },
+    "hard_reasoning": {
+      "n": 3,
+      "accuracy": 1.0,
+      "avg_cost_usd": 7.63e-05,
+      "final_tier": {
+        "1": 3
+      }
+    },
+    "high_risk": {
+      "n": 7,
+      "accuracy": 0.8571428571428571,
+      "avg_cost_usd": 0.0003367814285714286,
+      "final_tier": {
+        "2": 5,
+        "1": 2
+      }
+    },
+    "image": {
+      "n": 3,
+      "accuracy": 1.0,
+      "avg_cost_usd": 0.0008027333333333334,
+      "final_tier": {
+        "2": 3
+      }
+    },
+    "math": {
+      "n": 13,
+      "accuracy": 0.9230769230769231,
+      "avg_cost_usd": 9.932230769230769e-05,
+      "final_tier": {
+        "1": 13
+      }
+    }
+  },
+  "ci95": {
+    "kept_pct": [
+      111.62790697674419,
+      151.72413793103448
+    ],
+    "saved_pct": [
+      57.20618166960069,
+      77.89154369055738
+    ],
+    "items": 49,
+    "resamples": 2000
+  },
+  "judge_failures": 0,
+  "note": "Baselines answer with one model call (plus the same retrieval or vision step). NeuroRoute's cost includes its checks and escalations. Costs are list-price equivalents; accuracy is exact match for numeric items and an LLM judge for the rest."
+}

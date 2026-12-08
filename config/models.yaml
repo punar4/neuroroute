@@ -13,6 +13,10 @@ providers:
     # Google's OpenAI-compatible endpoint
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
     api_key_env: GEMINI_API_KEY
+  nebius:
+    # Nebius Token Factory (OpenAI-compatible); used only for the benchmark judge
+    base_url: https://api.tokenfactory.nebius.com/v1
+    api_key_env: NEBIUS_API_KEY
   anthropic:
     # Optional. Anthropic's OpenAI-SDK-compatible endpoint.
     base_url: https://api.anthropic.com/v1
@@ -43,13 +47,15 @@ tiers:
     fallback: null
   - name: large
     tier: 3
-    provider: gemini
-    id: gemini-3.5-flash
-    price_in: 1.50
-    price_out: 9.00
+    # Hermes 4 405B (Nous Research, built on Meta's Llama 3.1 405B) on Nebius. Was Gemini 3.5 Flash,
+    # whose free daily quota ran out during the Dec 8 benchmark.
+    provider: nebius
+    id: NousResearch/Hermes-4-405B
+    price_in: 1.00
+    price_out: 3.00
     logprobs: false
     reasoning_effort: null
-    max_tokens: 2500            # Flash "thinks" before answering; leave room for it
+    max_tokens: 1500
     fallback: null
   # Uncomment to add Claude as a 4th tier (needs ANTHROPIC_API_KEY and credits).
   # - name: frontier
@@ -80,13 +86,13 @@ roles:
     price_out: 2.50
     max_tokens: 600
   judge:
-    # Offline grader for the benchmark only (never called at runtime). It shares a family with
-    # the large tier, so if anything it favours the always-large baseline (a bias against us).
-    # If Gemini's free daily quota runs out, switch to: provider: groq, id: openai/gpt-oss-120b
-    provider: gemini
-    id: gemini-3.5-flash
-    price_in: 1.50
-    price_out: 9.00
+    # Offline grader for the benchmark only (never called at runtime). Google Gemma: a different
+    # family from every tier it grades (gpt-oss, Hermes/Llama). Moved here from Gemini 3.5 Flash
+    # after Gemini's free quota returned 429s.
+    provider: nebius
+    id: google/gemma-3-27b-it
+    price_in: 0.10
+    price_out: 0.30
     max_tokens: 1500
   audio:
     provider: groq
