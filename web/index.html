@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NeuroRoute: every request gets its own pathway</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/overpass@5.0.17/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/overpass@5.0.17/600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/overpass@5.0.17/800.css">
+<style>
+  :root {
+    --paper: #E8ECEF;
+    --panel: #F6F8F9;
+    --ink: #1D2A35;
+    --ink-2: #55636F;
+    --rule: #C9D1D8;
+    --t1: #1F8A70;
+    --t2: #C98500;
+    --t3: #B4236B;
+    --t4: #6A3FB5;
+    --pre: #44607A;
+    --check: #4B4FC9;
+    --bad: #C93C3C;
+    --good: #1F8A70;
+    --radius-lg: 14px;
+    --radius-sm: 8px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); }
+  body {
+    font-family: "Overpass", system-ui, sans-serif;
+    font-size: 15px; line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+  button, textarea, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--check); outline-offset: 2px; }
+
+  header {
+    display: flex; align-items: baseline; gap: 28px; flex-wrap: wrap;
+    padding: 18px 28px 0;
+  }
+  .wordmark { font-weight: 800; font-size: 26px; letter-spacing: -0.02em; margin: 0; }
+  .wordmark span { color: var(--ink-2); font-weight: 400; font-size: 15px; letter-spacing: 0; margin-left: 10px; }
+  nav { display: flex; gap: 4px; margin-left: auto; }
+  nav button {
+    border: 0; background: transparent; padding: 8px 14px; border-radius: 999px; cursor: pointer;
+    color: var(--ink-2); font-weight: 600;
+  }
+  nav button[aria-selected="true"] { background: var(--ink); color: var(--paper); }
+  .mode { font-size: 13px; color: var(--ink-2); }
+
+  main { padding: 18px 28px 40px; }
+  .view[hidden] { display: none; }
+  .live { display: grid; grid-template-columns: 340px 1fr; gap: 22px; align-items: start; }
+
+  /* request panel */
+  .ask { background: var(--panel); border-radius: var(--radius-lg); padding: 20px; position: sticky; top: 14px; }
+  .ask h2 { font-size: 17px; margin: 0 0 10px; }
+  textarea {
+    width: 100%; min-height: 110px; resize: vertical; padding: 12px; border-radius: var(--radius-sm);
+    border: 1.5px solid var(--rule); background: #fff; line-height: 1.45;
+  }
+  .examples { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 16px; }
+  .examples button {
+    border: 1.5px solid var(--rule); background: #fff; border-radius: 999px; padding: 4px 11px;
+    cursor: pointer; font-size: 13px;
+  }
+  .examples button:hover { border-color: var(--ink-2); }
+  .budget label { display: flex; justify-content: space-between; font-weight: 600; }
+  .budget output { font-weight: 800; }
+  .budget input { width: 100%; accent-color: var(--ink); margin: 8px 0 2px; }
+  .budget .ends { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--ink-2); }
+  .attach { display: flex; align-items: center; gap: 10px; margin: 14px 0; font-size: 13.5px; color: var(--ink-2); }
+  .attach img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; border: 1px solid var(--rule); }
+  .attach button { border: 0; background: none; color: var(--bad); cursor: pointer; padding: 0; }
+  .go {
+    width: 100%; border: 0; border-radius: var(--radius-sm); padding: 12px; background: var(--ink);
+    color: var(--paper); font-weight: 800; font-size: 16px; cursor: pointer;
+  }
+  .go:disabled { opacity: .55; cursor: progress; }
+  .hint { font-size: 12.5px; color: var(--ink-2); margin: 10px 0 0; }
+
+  /* the map */
+  .stage { min-width: 0; }
+  .map {
+    background: var(--panel); border-radius: var(--radius-lg); padding: 18px 18px 8px; position: relative;
+    min-height: 330px;
+  }
+  .map-head { display: flex; gap: 18px; align-items: baseline; flex-wrap: wrap; }
+  .map-head h2 { margin: 0; font-size: 17px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); margin-left: auto; }
+  .legend i { display: inline-block; width: 18px; height: 5px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+  #mapBox { overflow-x: auto; }
+  svg#map { width: 100%; min-width: 720px; height: auto; display: block; margin-top: 6px; overflow: visible; }
+  .empty { color: var(--ink-2); padding: 60px 10px; max-width: 46ch; }
+  .station-label { font-size: 12.5px; fill: var(--ink); font-weight: 600; }
+  .station-sub { font-size: 11.5px; fill: var(--ink-2); }
+  .pending circle.ring { animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { stroke-opacity: .35; } }
+  path.track { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  path.track.draw { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw .45s ease-out forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .pending circle.ring, path.track.draw { animation: none; stroke-dashoffset: 0; }
+  }
+
+  /* results strip */
+  .results { display: grid; grid-template-columns: 1.4fr 1fr; gap: 22px; margin-top: 22px; }
+  .card { background: var(--panel); border-radius: var(--radius-lg); padding: 18px 20px; }
+  .card h3 { margin: 0 0 8px; font-size: 15px; }
+  .answer { white-space: pre-wrap; max-width: 75ch; }
+  .status { display: inline-block; font-weight: 800; font-size: 13px; padding: 2px 10px; border-radius: 999px; color: #fff; margin-bottom: 8px; }
+  .status.answered, .status.cached { background: var(--good); }
+  .status.low_confidence { background: var(--t2); }
+  .status.abstained { background: var(--bad); }
+  .feedback { display: flex; gap: 8px; margin-top: 12px; }
+  .feedback button { border: 1.5px solid var(--rule); background: #fff; border-radius: 999px; padding: 4px 12px; cursor: pointer; font-size: 13px; }
+  .sources { font-size: 13px; color: var(--ink-2); margin-top: 10px; }
+
+  .metric { display: grid; grid-template-columns: 1fr auto; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+  .metric:last-of-type { border-bottom: 0; }
+  .metric b { font-size: 20px; font-weight: 800; }
+  .metric small { grid-column: 1 / -1; color: var(--ink-2); font-size: 12.5px; }
+  .conf { position: relative; height: 12px; background: #DDE3E8; border-radius: 6px; margin: 6px 0 4px; }
+  .conf .fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: var(--ink); }
+  .conf .thr { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--bad); }
+  .parts { display: grid; grid-template-columns: auto 1fr auto; gap: 3px 10px; font-size: 12.5px; color: var(--ink-2); margin-top: 8px; }
+  .parts .bar { height: 6px; background: #DDE3E8; border-radius: 3px; align-self: center; }
+  .parts .bar span { display: block; height: 100%; background: var(--check); border-radius: 3px; }
+  .why { font-size: 13px; color: var(--ink-2); margin: 10px 0 0; padding-left: 18px; }
+
+  /* benchmark + stats */
+  .wide { max-width: 1100px; }
+  .wide h2 { font-size: 22px; margin: 4px 0 6px; }
+  .lead { color: var(--ink-2); max-width: 70ch; margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; background: var(--panel); border-radius: var(--radius-lg); overflow: hidden; }
+  th, td { text-align: right; padding: 9px 14px; border-bottom: 1px solid var(--rule); font-size: 14px; }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-weight: 800; }
+  tr.hero td { font-weight: 800; }
+  .chart { margin: 18px 0; background: var(--panel); border-radius: var(--radius-lg); padding: 12px; }
+  .chart img { max-width: 100%; display: block; }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin: 16px 0 22px; }
+
+  @media (max-width: 980px) {
+    .live, .results { grid-template-columns: 1fr; }
+    .ask { position: static; }
+    header, main { padding-left: 16px; padding-right: 16px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="wordmark">NeuroRoute<span>every request gets its own pathway</span></h1>
+  <nav role="tablist" aria-label="Views">
+    <button role="tab" aria-selected="true" data-view="live">Live router</button>
+    <button role="tab" aria-selected="false" data-view="bench">Benchmark</button>
+    <button role="tab" aria-selected="false" data-view="stats">Usage</button>
+  </nav>
+  <span class="mode" id="mode"></span>
+</header>
+
+<main>
+  <section class="view live" id="view-live">
+    <form class="ask" id="ask">
+      <h2>Send a request</h2>
+      <label for="q" class="hint" style="margin:0 0 6px;display:block">Ask anything a PayNest customer might ask.</label>
+      <textarea id="q" placeholder="e.g. Someone used my card without permission 5 days ago. Will I get my money back?"></textarea>
+      <div class="examples" id="examples"></div>
+      <div class="budget">
+        <label for="budget">Compute budget <output id="budgetOut">0.50</output></label>
+        <input type="range" id="budget" min="0" max="1" step="0.05" value="0.5">
+        <div class="ends"><span>Cheapest</span><span>Best quality</span></div>
+      </div>
+      <div class="attach" id="attach">
+        <button type="button" id="attachBtn" style="color:var(--ink);text-decoration:underline">Attach an image</button>
+        <input type="file" id="file" accept="image/*" hidden>
+      </div>
+      <button class="go" id="go" type="submit">Route request</button>
+      <p class="hint">The map draws live as each step runs. Lines are model tiers; dashed lines are escalations.</p>
+    </form>
+
+    <div class="stage">
+      <div class="map">
+        <div class="map-head">
+          <h2 id="mapTitle">Pathway</h2>
+          <div class="legend">
+            <span><i style="background:var(--t1)"></i>Small</span>
+            <span><i style="background:var(--t2)"></i>Medium</span>
+            <span><i style="background:var(--t3)"></i>Large</span>
+            <span><i style="background:var(--pre)"></i>Retrieval, vision, audio</span>
+            <span><i style="background:var(--check)"></i>Checks</span>
+          </div>
+        </div>
+        <div id="mapBox"><p class="empty">Pick an example or type a question, then route it. Easy questions take a short line on the small model; risky ones add retrieval, a larger model and a verifier.</p></div>
+      </div>
+
+      <div class="results" id="results" hidden>
+        <div class="card">
+          <span class="status" id="status"></span>
+          <div class="answer" id="answer"></div>
+          <div class="sources" id="sources"></div>
+          <div class="feedback">
+            <button type="button" data-good="1">Good answer</button>
+            <button type="button" data-good="0">Wrong answer</button>
+            <span class="hint" id="fbMsg" style="margin:0"></span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="metric"><span>Confidence</span><b id="confVal"></b>
+            <small><div class="conf"><div class="fill" id="confFill"></div><div class="thr" id="confThr"></div></div>
+            <span id="confNote"></span></small></div>
+          <div class="parts" id="parts"></div>
+          <div class="metric"><span>Cost</span><b id="cost"></b><small id="costNote"></small></div>
+          <div class="metric"><span>Latency</span><b id="lat"></b><small id="latNote"></small></div>
+          <ul class="why" id="why"></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="view wide" id="view-bench" hidden>
+    <h2>Benchmark</h2>
+    <p class="lead" id="benchLead">Held-out requests, each answered by every system and graded against a reference answer.</p>
+    <div id="benchBody"></div>
+  </section>
+
+  <section class="view wide" id="view-stats" hidden>
+    <h2>Usage since this server started</h2>
+    <p class="lead">Every routed request is logged. Feedback on answers is used to recalibrate the router.</p>
+    <div id="statsBody"></div>
+  </section>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const money = (x) => x === 0 ? "$0" : (x < 0.001 ? "$" + (x * 1000).toFixed(3) + " per 1K" : "$" + x.toFixed(4));
+const per1k = (x) => "$" + (x * 1000).toFixed(x * 1000 < 0.1 ? 4 : 3);
+const TIER_COLOR = {1: "var(--t1)", 2: "var(--t2)", 3: "var(--t3)", 4: "var(--t4)"};
+
+/* ---------- examples ---------- */
+const EXAMPLES = [
+  ["Greeting", "Hi! Are you open on Sundays?"],
+  ["Handbook question", "How long does a refund take for an international card payment, and is there a fee?"],
+  ["Fraud report", "I see a card payment of 8,400 I never made, from 5 days ago. What's my liability and how do I dispute it?"],
+  ["Math", "I put 2,000 a month into Savings Pot for 6 months and withdraw 3,500. How much is left before interest?"],
+  ["Hard reasoning", "Compare retrying a failed UPI payment immediately versus after 10 minutes. Explain why each could cause a duplicate charge."],
+  ["Receipt image", "What is the total on this receipt, and was GST charged?", "receipt"],
+];
+let attachment = null;
+for (const [label, text, kind] of EXAMPLES) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = label;
+  b.onclick = () => { $("#q").value = text; if (kind === "receipt") setAttachment(makeReceipt()); else clearAttachment(); };
+  $("#examples").appendChild(b);
+}
+function makeReceipt() {
+  const c = document.createElement("canvas"); c.width = 360; c.height = 420;
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, 360, 420); g.fillStyle = "#222";
+  g.font = "bold 22px monospace"; g.fillText("GREEN BASKET MART", 50, 46);
+  g.font = "15px monospace";
+  const rows = [["14 Nov 2026  18:42", ""], ["", ""], ["Basmati rice 5kg", "640.00"], ["Sunflower oil 1L", "185.00"],
+    ["Toor dal 1kg", "162.00"], ["Milk x2", "68.00"], ["", ""], ["Subtotal", "1055.00"], ["GST 5%", "52.75"],
+    ["TOTAL", "1107.75"], ["", ""], ["Paid via UPI", ""]];
+  rows.forEach(([a, b], i) => { g.fillText(a, 30, 90 + i * 26); g.fillText(b, 250, 90 + i * 26); });
+  return c.toDataURL("image/png");
+}
+function setAttachment(url) {
+  attachment = url;
+  $("#attach").innerHTML = `<img src="${url}" alt="Attached image"><span>Image attached</span><button type="button" id="rm">Remove</button>`;
+  $("#rm").onclick = clearAttachment;
+}
+function clearAttachment() {
+  attachment = null;
+  $("#attach").innerHTML = `<button type="button" id="attachBtn" style="color:var(--ink);text-decoration:underline">Attach an image</button><input type="file" id="file" accept="image/*" hidden>`;
+  bindFile();
+}
+function bindFile() {
+  $("#attachBtn").onclick = () => $("#file").click();
+  $("#file").onchange = (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader(); r.onload = () => setAttachment(r.result); r.readAsDataURL(f);
+  };
+}
+bindFile();
+$("#budget").oninput = (e) => $("#budgetOut").textContent = Number(e.target.value).toFixed(2);
+
+/* ---------- tabs ---------- */
+document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach((x) => x.setAttribute("aria-selected", x === b));
+  document.querySelectorAll(".view").forEach((v) => v.hidden = v.id !== "view-" + b.dataset.view);
+  if (b.dataset.view === "bench") loadBench();
+  if (b.dataset.view === "stats") loadStats();
+});
+fetch("/healthz").then((r) => r.json()).then((h) => {
+  $("#mode").textContent = h.mode === "mock" ? "Demo mode: simulated models (add API keys for live answers)" : "Live models";
+}).catch(() => {});
+
+/* ---------- the transit map ---------- */
+let nodes = new Map(); // id -> {id,type,deps,status,label,sub,tier,trace}
+let order = [];
+let edgesExtra = [];   // escalation edges {from,to,label}
+function reset() { nodes = new Map(); order = []; edgesExtra = []; draw(); }
+function upsert(n) {
+  if (!nodes.has(n.id)) order.push(n.id);
+  nodes.set(n.id, Object.assign(nodes.get(n.id) || {}, n));
+}
+function colorOf(n) {
+  if (n.type === "generate") return TIER_COLOR[n.tier] || "var(--t2)";
+  if (n.type === "tool" || n.type === "verify") return "var(--check)";
+  if (n.type === "answer") return n.status === "abstained" ? "var(--bad)" : "var(--ink)";
+  if (n.type === "cache") return "var(--good)";
+  if (n.type === "request") return "var(--ink)";
+  return "var(--pre)";
+}
+function layout() {
+  const rank = {};
+  const get = (id, seen = new Set()) => {
+    if (rank[id] !== undefined) return rank[id];
+    const n = nodes.get(id); if (!n || seen.has(id)) return 0; seen.add(id);
+    const deps = (n.deps && n.deps.length) ? n.deps.filter((d) => nodes.has(d)) : (id === "request" ? [] : ["request"]);
+    rank[id] = deps.length ? Math.max(...deps.map((d) => get(d, seen))) + 1 : 0;
+    return rank[id];
+  };
+  order.forEach((id) => get(id));
+  const cols = {};
+  order.forEach((id) => (cols[rank[id]] ||= []).push(id));
+  const pos = {};
+  const colW = 150, rowH = 92, x0 = 46, y0 = 54;
+  Object.entries(cols).forEach(([r, ids]) => {
+    // generate nodes take the main line (row 0); others branch below
+    ids.sort((a, b) => (nodes.get(b).type === "generate") - (nodes.get(a).type === "generate"));
+    ids.forEach((id, i) => pos[id] = {x: x0 + r * colW, y: y0 + i * rowH});
+  });
+  const maxRank = Math.max(0, ...Object.values(rank));
+  const maxRows = Math.max(1, ...Object.values(cols).map((c) => c.length));
+  return {pos, rank, width: x0 * 2 + maxRank * colW + 60, height: y0 + (maxRows - 1) * rowH + 70};
+}
+function track(a, b) {
+  if (Math.abs(a.y - b.y) < 1) return `M${a.x} ${a.y}H${b.x}`;
+  const mx = (a.x + b.x) / 2, r = 14, dir = b.y > a.y ? 1 : -1;
+  return `M${a.x} ${a.y}H${mx - r}Q${mx} ${a.y} ${mx} ${a.y + dir * r}V${b.y - dir * r}Q${mx} ${b.y} ${mx + r} ${b.y}H${b.x}`;
+}
+const drawn = new Set();
+function draw() {
+  const box = $("#mapBox");
+  if (!order.length) { drawn.clear(); return; }
+  const {pos, width, height} = layout();
+  let edges = "", stations = "";
+  for (const id of order) {
+    const n = nodes.get(id);
+    const deps = (n.deps && n.deps.length) ? n.deps : (id === "request" ? [] : ["request"]);
+    for (const d of deps) {
+      if (!pos[d]) continue;
+      const key = d + ">" + id;
+      const esc_ = edgesExtra.find((e) => e.from === d && e.to === id);
+      const p = track(pos[d], pos[id]);
+      const len = Math.abs(pos[id].x - pos[d].x) + Math.abs(pos[id].y - pos[d].y) + 40;
+      const anim = drawn.has(key) ? "" : " draw";
+      drawn.add(key);
+      edges += `<path class="track${anim}" style="--len:${len}" d="${p}" stroke="${colorOf(n)}" stroke-width="7" ${esc_ ? 'stroke-dasharray="2 12"' : ""}/>`;
+      if (esc_) {
+        const mx = (pos[d].x + pos[id].x) / 2;
+        edges += `<text class="station-sub" x="${mx}" y="${pos[id].y - 14}" text-anchor="middle">${esc(esc_.label)}</text>`;
+      }
+    }
+  }
+  for (const id of order) {
+    const n = nodes.get(id), p = pos[id], c = colorOf(n);
+    const pending = n.status === "pending";
+    const fill = n.status === "error" ? "var(--bad)" : (pending ? "var(--panel)" : "#fff");
+    const big = n.type === "answer" || n.type === "request";
+    stations += `<g class="${pending ? "pending" : ""}">
+      <circle class="ring" cx="${p.x}" cy="${p.y}" r="${big ? 13 : 10}" fill="${fill}" stroke="${c}" stroke-width="${big ? 6 : 5}"/>
+      ${n.type === "answer" && n.status !== "abstained" ? `<circle cx="${p.x}" cy="${p.y}" r="5" fill="${c}"/>` : ""}
+      <text class="station-label" x="${p.x}" y="${p.y + 32}" text-anchor="middle">${esc(n.label)}</text>
+      <text class="station-sub" x="${p.x}" y="${p.y + 48}" text-anchor="middle">${esc(n.sub || "")}</text>
+    </g>`;
+  }
+  box.innerHTML = `<svg id="map" viewBox="0 0 ${Math.max(width, 940)} ${height}" role="img" aria-label="Pathway taken by this request">${edges}${stations}</svg>`;
+}
+const SHORT = {transcribe: "Transcribe", vision: "Vision", retrieve: "Retrieve", tool: "Arithmetic check", verify: "Verifier", cache: "Cache hit"};
+function stationFromTrace(t, startNode) {
+  const tier = t.detail?.tier ?? startNode?.params?.tier;
+  let label = SHORT[t.type] || t.type, sub = "";
+  if (t.type === "generate") { label = (t.label || "").split(" · ")[0]; label = label.charAt(0).toUpperCase() + label.slice(1) + " model"; }
+  if (t.id === "classify") { label = "Tie-break"; sub = t.detail?.label || ""; }
+  const ms = Math.max(0, (t.end_ms || 0) - (t.start_ms || 0));
+  if (t.status === "ok" && t.type !== "tool") sub = sub || `${Math.round(ms)} ms`;
+  if (t.type === "tool" && t.id !== "classify") sub = t.detail?.status === "pass" ? "passed" : (t.detail?.status === "fail" ? "failed" : "no expression");
+  if (t.type === "verify" && t.detail?.score != null) sub = `score ${Number(t.detail.score).toFixed(2)}`;
+  if (t.type === "retrieve") sub = `${(t.detail?.sources || []).length} passages`;
+  if (t.status === "error") sub = "failed";
+  return {label, sub, tier};
+}
+
+/* ---------- streaming ---------- */
+let lastResult = null;
+$("#ask").onsubmit = async (e) => {
+  e.preventDefault();
+  const query = $("#q").value.trim();
+  if (!query && !attachment) { $("#q").focus(); return; }
+  $("#go").disabled = true; $("#go").textContent = "Routing…";
+  $("#results").hidden = true; $("#fbMsg").textContent = "";
+  reset(); drawn.clear();
+  upsert({id: "request", type: "request", deps: [], status: "ok", label: "Request", sub: attachment ? "text + image" : "text"});
+  draw();
+  const body = {query, budget: Number($("#budget").value), attachments: attachment ? [{type: "image", data_url: attachment}] : []};
+  try {
+    const resp = await fetch("/v1/route/stream", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    if (!resp.ok) throw new Error(`The server returned ${resp.status}. Check the server log.`);
+    const reader = resp.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, {stream: true});
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        if (chunk.startsWith("data: ")) handle(JSON.parse(chunk.slice(6)));
+      }
+    }
+  } catch (err) {
+    $("#mapBox").insertAdjacentHTML("beforeend", `<p class="empty" style="color:var(--bad);padding:10px">${esc(err.message)}</p>`);
+  } finally {
+    $("#go").disabled = false; $("#go").textContent = "Route request";
+  }
+};
+let starts = {};
+function handle(ev) {
+  switch (ev.event) {
+    case "estimate":
+      $("#mapTitle").textContent = `Pathway for ${ev.estimate.difficulty === "easy" ? "an" : "a"} ${ev.estimate.difficulty}, ${ev.estimate.risk}-risk request`;
+      break;
+    case "node_start": {
+      const n = ev.node; starts[n.id] = n;
+      const tier = n.params?.tier;
+      const label = n.type === "generate" ? `Tier ${tier}` : (n.id === "classify" ? "Tie-break" : (SHORT[n.type] || n.type));
+      upsert({id: n.id, type: n.type, deps: n.deps || [], status: "pending", label, sub: "running", tier});
+      draw(); break;
+    }
+    case "node_end": {
+      const t = ev.node;
+      const s = stationFromTrace(t, starts[t.id]);
+      upsert({id: t.id, type: t.type, deps: t.deps || nodes.get(t.id)?.deps || [], status: t.status, ...s});
+      draw(); break;
+    }
+    case "escalate":
+      edgesExtra.push({from: `generate_t${ev.from_tier}`, to: `generate_t${ev.to_tier}`, label: `escalate · conf ${ev.reason.split(" ")[1]}`});
+      break;
+    case "final": showResult(ev.result); break;
+    case "error":
+      $("#mapBox").insertAdjacentHTML("beforeend", `<p class="empty" style="color:var(--bad);padding:10px">Routing failed: ${esc(ev.message)}</p>`);
+      break;
+  }
+}
+function showResult(r) {
+  lastResult = r;
+  const ends = r.status === "cached" ? ["cache"] :
+    (r.tier_used ? [[`verify_t${r.tier_used}`, `tool_t${r.tier_used}`, `generate_t${r.tier_used}`].find((x) => nodes.has(x))] : order.slice(-1));
+  upsert({id: "answer", type: "answer", deps: ends, status: r.status,
+          label: {answered: "Answer", cached: "Answer", low_confidence: "Answer (unsure)", abstained: "Abstained"}[r.status],
+          sub: `${Math.round(r.latency_ms)} ms total`});
+  draw();
+  $("#results").hidden = false;
+  const st = $("#status"); st.className = "status " + r.status;
+  st.textContent = {answered: "Answered", cached: "Answered from cache", low_confidence: "Answered with low confidence", abstained: "Abstained"}[r.status];
+  $("#answer").textContent = r.answer;
+  $("#sources").innerHTML = (r.sources || []).length ? "Sources: " + r.sources.map((s, i) => `[${i + 1}] ${esc(s.title)}`).join(", ") : "";
+  const thr = r.plan?.threshold ?? 0;
+  $("#confVal").textContent = r.confidence.toFixed(2);
+  $("#confFill").style.width = (r.confidence * 100) + "%";
+  $("#confThr").style.left = (thr * 100) + "%";
+  const rawNote = r.raw_confidence != null && Math.abs(r.raw_confidence - r.confidence) > 0.005
+    ? ` Calibrated from a raw score of ${r.raw_confidence.toFixed(2)}.` : "";
+  $("#confNote").textContent = r.plan ? `Needed ${thr.toFixed(2)} to stop at this tier (red mark).${rawNote}` : "";
+  $("#parts").innerHTML = Object.entries(r.confidence_parts || {}).map(([k, v]) =>
+    `<span>${esc(k.replace("_", " "))}</span><div class="bar"><span style="width:${v * 100}%"></span></div><span>${v.toFixed(2)}</span>`).join("");
+  $("#cost").textContent = per1k(r.cost_usd) + " / 1K";
+  const base = r.baseline_large_cost_usd;
+  if (base > 0) {
+    const d = (1 - r.cost_usd / base) * 100;
+    $("#costNote").textContent = d >= 0 ? `${d.toFixed(0)}% cheaper than sending it to the large model (est. ${per1k(base)} / 1K)`
+      : `${(-d).toFixed(0)}% more than the large model alone: the extra checks are the price of safety`;
+  } else $("#costNote").textContent = r.status === "cached" ? "Served from cache: no model calls." : "";
+  $("#lat").textContent = Math.round(r.latency_ms) + " ms";
+  const over = r.routing_overhead_ms != null ? `; route decided in ${r.routing_overhead_ms.toFixed(1)} ms` : "";
+  $("#latNote").textContent = `Tier ${r.tier_used ?? "none"}, ${r.escalations} escalation${r.escalations === 1 ? "" : "s"}${over}`;
+  const why = [...(r.estimate?.reasons || []), r.plan?.reason].filter(Boolean);
+  $("#why").innerHTML = why.map((w) => `<li>${esc(w)}</li>`).join("");
+}
+document.querySelectorAll(".feedback button").forEach((b) => b.onclick = async () => {
+  if (!lastResult) return;
+  const r = await fetch("/v1/feedback", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({request_id: lastResult.request_id, good: b.dataset.good === "1"})});
+  $("#fbMsg").textContent = r.ok ? "Feedback saved. It's used at the next recalibration." : "Feedback wasn't saved: the request isn't in the log.";
+});
+
+/* ---------- benchmark + stats ---------- */
+async function loadBench() {
+  const d = await (await fetch("/v1/benchmark")).json();
+  if (!d.available) {
+    $("#benchBody").innerHTML = `<p class="lead">No benchmark results yet. Run <code>python -m eval.run_eval</code> and then <code>python -m eval.report</code>; the results table and chart appear here.</p>`;
+    return;
+  }
+  $("#benchLead").textContent = d.headline || $("#benchLead").textContent;
+  const rows = d.systems.map((s) => `<tr class="${s.name.startsWith("NeuroRoute") ? "hero" : ""}">
+    <td>${esc(s.name)}</td><td>${(s.accuracy * 100).toFixed(1)}%</td><td>${per1k(s.avg_cost_usd)}</td>
+    <td>${Math.round(s.p50_latency_ms)} ms</td><td>${Math.round(s.p95_latency_ms)} ms</td>
+    <td>${s.escalation_rate != null ? (s.escalation_rate * 100).toFixed(0) + "%" : ""}</td></tr>`).join("");
+  $("#benchBody").innerHTML = `<div class="chart"><img src="/results/pareto.png?${Date.now()}" alt="Accuracy against cost for each system"></div>
+    <table><thead><tr><th>System</th><th>Accuracy</th><th>Cost per 1K requests</th><th>p50 latency</th><th>p95 latency</th><th>Escalated</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="hint">${esc(d.note || "")}</p>`;
+}
+async function loadStats() {
+  const s = await (await fetch("/v1/stats")).json();
+  const recent = await (await fetch("/v1/recent")).json();
+  const m = (label, value, note) => `<div class="card"><div class="metric"><span>${label}</span><b>${value}</b><small>${note}</small></div></div>`;
+  $("#statsBody").innerHTML = `<div class="stat-grid">
+    ${m("Requests", s.requests ?? 0, `${s.cache_entries ?? 0} answers cached`)}
+    ${m("Cost saved", (s.saved_pct ?? 0).toFixed(0) + "%", "versus sending every request to the large model (estimate)")}
+    ${m("Average latency", Math.round(s.avg_latency_ms ?? 0) + " ms", `${(s.avg_escalations ?? 0).toFixed(2)} escalations per request`)}
+    ${m("Router memory", s.memory ?? 0, "labelled examples the estimator learns from")}
+  </div>
+  <table><thead><tr><th>Request</th><th>Status</th><th>Tier</th><th>Confidence</th><th>Latency</th></tr></thead><tbody>
+  ${recent.map((r) => `<tr><td>${esc(r.query.slice(0, 70))}</td><td>${esc(r.status)}</td><td>${r.tier ?? ""}</td><td>${(r.confidence ?? 0).toFixed(2)}</td><td>${Math.round(r.latency)} ms</td></tr>`).join("") || `<tr><td colspan="5">No requests yet. Route one from the Live router tab.</td></tr>`}
+  </tbody></table>`;
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+[project]
+name = "neuroroute"
+version = "0.1.0"
+description = "Self-optimizing AI inference router: per-request pathways across models, retrieval, tools and verification"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

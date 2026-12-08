@@ -1,0 +1,114 @@
+# NeuroRoute model registry.
+# Prices are USD per 1M tokens and are APPROXIMATE public list prices used only to
+# report a "list-price equivalent" cost. Verify them on each provider's pricing page
+# before quoting numbers in the README. Free-tier usage costs nothing.
+#
+# Model IDs change often on free tiers: confirm each `id` in the provider console.
+
+providers:
+  groq:
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+  gemini:
+    # Google's OpenAI-compatible endpoint
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+  anthropic:
+    # Optional. Anthropic's OpenAI-SDK-compatible endpoint.
+    base_url: https://api.anthropic.com/v1
+    api_key_env: ANTHROPIC_API_KEY
+
+# Text tiers, cheapest first. The planner picks a starting tier and escalates upward.
+# Prices: USD per 1M tokens, public list prices checked Dec 2026 (Groq; Google AI Studio paid tier).
+tiers:
+  - name: small
+    tier: 1
+    provider: groq
+    id: openai/gpt-oss-20b
+    price_in: 0.075
+    price_out: 0.30
+    logprobs: false
+    reasoning_effort: low       # planner may raise this for hard requests
+    max_tokens: 900
+    fallback: null
+  - name: medium
+    tier: 2
+    provider: groq
+    id: openai/gpt-oss-120b
+    price_in: 0.15
+    price_out: 0.60
+    logprobs: false
+    reasoning_effort: medium
+    max_tokens: 1400
+    fallback: null
+  - name: large
+    tier: 3
+    provider: gemini
+    id: gemini-3.5-flash
+    price_in: 1.50
+    price_out: 9.00
+    logprobs: false
+    reasoning_effort: null
+    max_tokens: 2500            # Flash "thinks" before answering; leave room for it
+    fallback: null
+  # Uncomment to add Claude as a 4th tier (needs ANTHROPIC_API_KEY and credits).
+  # - name: frontier
+  #   tier: 4
+  #   provider: anthropic
+  #   id: claude-haiku-4-5
+  #   price_in: 1.0
+  #   price_out: 5.0
+  #   logprobs: false
+  #   reasoning_effort: null
+  #   max_tokens: 1400
+  #   fallback: null
+
+# Special-purpose models
+roles:
+  vision:
+    provider: gemini
+    id: gemini-3.5-flash-lite
+    price_in: 0.30
+    price_out: 2.50
+    max_tokens: 1500
+  verifier:
+    # Runtime answer checker. It mostly checks the gpt-oss tiers, so a different family
+    # (Gemini) is a less biased checker; Flash-Lite keeps it cheap.
+    provider: gemini
+    id: gemini-3.5-flash-lite
+    price_in: 0.30
+    price_out: 2.50
+    max_tokens: 600
+  judge:
+    # Offline grader for the benchmark only (never called at runtime). It shares a family with
+    # the large tier, so if anything it favours the always-large baseline (a bias against us).
+    # If Gemini's free daily quota runs out, switch to: provider: groq, id: openai/gpt-oss-120b
+    provider: gemini
+    id: gemini-3.5-flash
+    price_in: 1.50
+    price_out: 9.00
+    max_tokens: 1500
+  audio:
+    provider: groq
+    id: whisper-large-v3-turbo
+    price_per_hour: 0.04
+  classifier:
+    # Tie-breaker for the estimator when kNN neighbours disagree (off by default).
+    provider: groq
+    id: openai/gpt-oss-20b
+    price_in: 0.075
+    price_out: 0.30
+    max_tokens: 200
+
+router:
+  cache_similarity: 0.95       # cosine similarity for a semantic-cache hit
+  cache_min_confidence: 0.8
+  knn_k: 5
+  llm_tiebreak: false          # ask a small model when kNN neighbours disagree; costs a call, so
+                               # keep it off unless the benchmark shows it improves routing
+  tiebreak_agreement: 0.5      # below this kNN agreement, ask the classifier (if enabled)
+  default_threshold: 0.70
+  high_risk_threshold: 0.80
+  abstain_floor: 0.35          # final confidence below this -> abstain
+  max_escalations: 2
+  provider_timeout_s: 40

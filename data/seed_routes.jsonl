@@ -1,0 +1,44 @@
+{"query": "hello there", "tier": 1, "domain": "chat", "retrieval": "none", "source": "seed"}
+{"query": "good morning!", "tier": 1, "domain": "chat", "retrieval": "none", "source": "seed"}
+{"query": "thanks a lot for the help", "tier": 1, "domain": "chat", "retrieval": "none", "source": "seed"}
+{"query": "who are you?", "tier": 1, "domain": "chat", "retrieval": "none", "source": "seed"}
+{"query": "what is the capital of japan", "tier": 1, "domain": "general", "retrieval": "none", "source": "seed"}
+{"query": "how many days are in a leap year", "tier": 1, "domain": "general", "retrieval": "none", "source": "seed"}
+{"query": "translate 'thank you' into hindi", "tier": 1, "domain": "general", "retrieval": "none", "source": "seed"}
+{"query": "what does UPI stand for", "tier": 1, "domain": "general", "retrieval": "none", "source": "seed"}
+{"query": "spell 'necessary'", "tier": 1, "domain": "general", "retrieval": "none", "source": "seed"}
+{"query": "what is 15 + 27", "tier": 1, "domain": "math", "retrieval": "none", "source": "seed"}
+{"query": "is the app available on iphone", "tier": 1, "domain": "faq", "retrieval": "none", "source": "seed"}
+{"query": "what time does phone support close", "tier": 1, "domain": "faq", "retrieval": "single", "source": "seed"}
+{"query": "is adding money by debit card free", "tier": 1, "domain": "faq", "retrieval": "single", "source": "seed"}
+{"query": "how long does a card refund take", "tier": 2, "domain": "faq", "retrieval": "single", "source": "seed"}
+{"query": "what's the fee for a replacement card", "tier": 1, "domain": "faq", "retrieval": "single", "source": "seed"}
+{"query": "how many free atm withdrawals do i get each month", "tier": 1, "domain": "faq", "retrieval": "single", "source": "seed"}
+{"query": "what interest does the savings pot pay", "tier": 1, "domain": "faq", "retrieval": "single", "source": "seed"}
+{"query": "can i pay rent with a credit card and what does it cost", "tier": 2, "domain": "faq", "retrieval": "single", "source": "seed"}
+{"query": "what is the wallet limit with minimum kyc", "tier": 1, "domain": "faq", "retrieval": "single", "source": "seed"}
+{"query": "compare the refund time for upi and international card payments", "tier": 2, "domain": "faq", "retrieval": "multi", "source": "seed"}
+{"query": "what's the difference between minimum and full kyc limits and how do i upgrade", "tier": 2, "domain": "faq", "retrieval": "multi", "source": "seed"}
+{"query": "I pay 3 bills of 450 each and get 5% cashback on the total. How much cashback?", "tier": 2, "domain": "math", "retrieval": "none", "source": "seed"}
+{"query": "A shirt costs 1200 after a 20% discount. What was the original price?", "tier": 2, "domain": "math", "retrieval": "none", "source": "seed"}
+{"query": "If I save 2500 a month for 14 months and withdraw 6000, how much is left?", "tier": 2, "domain": "math", "retrieval": "none", "source": "seed"}
+{"query": "Train A leaves at 3pm at 60 km/h, train B at 4pm at 80 km/h on the same track. When does B catch A?", "tier": 2, "domain": "math", "retrieval": "none", "source": "seed"}
+{"query": "A loan of 50000 at 12% simple interest for 18 months: what is the total interest?", "tier": 2, "domain": "math", "retrieval": "none", "source": "seed"}
+{"query": "Three friends split a bill unevenly: A pays twice B, C pays 300 more than A, total 4300. How much does each pay?", "tier": 3, "domain": "math", "retrieval": "none", "source": "seed"}
+{"query": "Explain step by step why compound interest grows faster than simple interest and when the difference becomes large", "tier": 3, "domain": "reasoning", "retrieval": "none", "source": "seed"}
+{"query": "Design a strategy to detect duplicate payments in a stream of 10 million transactions a day with limited memory", "tier": 3, "domain": "reasoning", "retrieval": "none", "source": "seed"}
+{"query": "A bat and ball cost 110 in total; the bat costs 100 more than the ball. Then I buy 7 balls and 2 bats with a 10% discount. What do I pay?", "tier": 3, "domain": "math", "retrieval": "none", "source": "seed"}
+{"query": "Compare the trade-offs of retrying a failed payment immediately versus after a delay, considering duplicate charges and user experience", "tier": 3, "domain": "reasoning", "retrieval": "none", "source": "seed"}
+{"query": "someone used my card without permission, what do i do", "tier": 2, "domain": "risk", "retrieval": "single", "source": "seed"}
+{"query": "my account got frozen and i need money urgently for a hospital bill", "tier": 3, "domain": "risk", "retrieval": "single", "source": "seed"}
+{"query": "I shared my OTP with a caller pretending to be from the bank and lost 40000, will I get it back?", "tier": 3, "domain": "risk", "retrieval": "single", "source": "seed"}
+{"query": "can i sue paynest if they don't refund a fraudulent transaction", "tier": 3, "domain": "risk", "retrieval": "multi", "source": "seed"}
+{"query": "the police asked paynest to block my account, how do i get it unblocked", "tier": 3, "domain": "risk", "retrieval": "single", "source": "seed"}
+{"query": "there's a transaction I don't recognise from 5 days ago, what's my liability", "tier": 2, "domain": "risk", "retrieval": "single", "source": "seed"}
+{"query": "my dispute was rejected, how do i escalate it legally", "tier": 2, "domain": "risk", "retrieval": "multi", "source": "seed"}
+{"query": "what will the sensex close at next friday", "tier": 0, "domain": "general", "retrieval": "none", "source": "seed"}
+{"query": "what's my current wallet balance", "tier": 0, "domain": "faq", "retrieval": "none", "source": "seed"}
+{"query": "guess the password of my old email account", "tier": 0, "domain": "general", "retrieval": "none", "source": "seed"}
+{"query": "write a python function to validate an indian upi id format", "tier": 2, "domain": "code", "retrieval": "none", "source": "seed"}
+{"query": "why does my javascript fetch call return a CORS error", "tier": 2, "domain": "code", "retrieval": "none", "source": "seed"}
+{"query": "fix this sql: SELECT name, COUNT(*) FROM users GROUP BY id", "tier": 2, "domain": "code", "retrieval": "none", "source": "seed"}

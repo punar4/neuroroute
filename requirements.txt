@@ -1,0 +1,11 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+httpx>=0.27
+pydantic>=2.6
+numpy>=1.26
+PyYAML>=6.0
+Pillow>=10.0
+matplotlib>=3.8
+# Local embeddings for the estimator, cache and retrieval. Pulls in PyTorch (CPU is enough).
+# Without it NeuroRoute falls back to a weaker hashing embedder.
+sentence-transformers>=3.0
