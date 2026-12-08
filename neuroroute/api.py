@@ -30,6 +30,14 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="NeuroRoute", version="0.2.0",
               description="Self-optimizing AI inference router", lifespan=lifespan)
 
+# --- CORS: lets a separately hosted frontend (e.g. a Lovable app) call this API ----------
+# NEUROROUTE_CORS_ORIGINS is a comma-separated list of allowed origins; empty = same-origin only.
+_cors_origins = [o.strip() for o in os.getenv("NEUROROUTE_CORS_ORIGINS", "").split(",") if o.strip()]
+if _cors_origins:
+    from fastapi.middleware.cors import CORSMiddleware
+    app.add_middleware(CORSMiddleware, allow_origins=_cors_origins,
+                       allow_methods=["GET", "POST"], allow_headers=["*"])
+
 # --- protection for a public demo: free-tier quotas are easy to burn -------------------
 RATE_LIMIT_PER_MIN = int(os.getenv("NEUROROUTE_RATE_LIMIT", "30"))
 _hits: dict[str, deque] = defaultdict(deque)
