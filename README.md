@@ -9,7 +9,7 @@
 ![OpenAI-compatible API](https://img.shields.io/badge/API-OpenAI--compatible-black)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-[**Demo video**](https://youtu.be/tJ1UqWVmnC8) &nbsp;|&nbsp; [For judges](#for-judges-a-60-second-tour) &nbsp;|&nbsp; [Results](#results-49-held-out-requests-budget-05) &nbsp;|&nbsp; [How it works](#how-it-works) &nbsp;|&nbsp; [Quickstart](#quickstart) &nbsp;|&nbsp; [API](#drop-in-openai-compatible-api)
+[**Live demo**](https://neuroroute4.onrender.com) &nbsp;|&nbsp; [**Demo video**](https://youtu.be/tJ1UqWVmnC8) &nbsp;|&nbsp; [For judges](#for-judges-a-60-second-tour) &nbsp;|&nbsp; [Results](#results-49-held-out-requests-budget-05) &nbsp;|&nbsp; [How it works](#how-it-works) &nbsp;|&nbsp; [Quickstart](#quickstart) &nbsp;|&nbsp; [API](#drop-in-openai-compatible-api)
 
 <a href="https://youtu.be/tJ1UqWVmnC8"><img src="https://img.youtube.com/vi/tJ1UqWVmnC8/hqdefault.jpg" alt="Watch the NeuroRoute demo" width="640"></a>
 
@@ -23,7 +23,7 @@
 
 ## For judges: a 60-second tour
 
-1. **Watch** the [demo video](https://youtu.be/tJ1UqWVmnC8).
+1. **Try it live** at [neuroroute4.onrender.com](https://neuroroute4.onrender.com) (free hosting: the first load after a quiet spell takes about a minute; the hosted version uses the lightweight embedder to fit in 512 MB), or **watch** the [demo video](https://youtu.be/tJ1UqWVmnC8).
 2. **Check the requirements** in the two tables below: every decision and every expected output from SNH-AI-02, with where it lives in the code.
 3. **See the evidence** in [Results](#results-49-held-out-requests-budget-05): a held-out benchmark against fixed pipelines, with honest limits.
 4. **Run it yourself with no API keys** (simulated models, about a minute):
