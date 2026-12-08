@@ -1,0 +1,10 @@
+# Light install for free hosting (512 MB RAM): no PyTorch / sentence-transformers.
+# Set NEUROROUTE_EMBEDDER=hash so the router uses the built-in hashing embedder.
+fastapi>=0.110
+uvicorn[standard]>=0.29
+httpx>=0.27
+pydantic>=2.6
+numpy>=1.26
+PyYAML>=6.0
+Pillow>=10.0
+matplotlib>=3.8
