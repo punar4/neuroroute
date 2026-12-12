@@ -163,7 +163,8 @@ No keys? It still runs: without `GROQ_API_KEY` NeuroRoute uses simulated models 
 
 ```python
 from openai import OpenAI
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
+# set NEUROROUTE_API_KEY=my-key on the server first; the same value goes here
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="my-key")
 r = client.chat.completions.create(
     model="neuroroute-auto",           # or neuroroute-eco / neuroroute-max
     messages=[{"role": "user", "content": "What's the forex markup on card payments?"}],
@@ -174,15 +175,18 @@ print(r.choices[0].message.content)
 
 The response carries a `neuroroute` block (tier, confidence, escalations, cost, path) and `x-neuroroute-*` headers.
 
-**For a public deployment:** set `NEUROROUTE_API_KEY` to require a key on the programmatic endpoints, and `NEUROROUTE_RATE_LIMIT` (requests per minute per IP, default 30) to protect your free-tier quota. Inputs are capped at 8,000 characters and 4 attachments of about 5 MB each.
+**For a public deployment:** the server is locked down by default. The web page gets a short-lived signed session token; programmatic clients use `NEUROROUTE_API_KEY`; the request log, review queue and pinned tiers need `NEUROROUTE_ADMIN_KEY`. Set `NEUROROUTE_TRUSTED_PROXY_HOPS=1` behind Render or a similar proxy, a daily spend cap with `NEUROROUTE_DAILY_BUDGET_USD`, and `NEUROROUTE_ALLOWED_HOSTS` to your domain. Every setting is listed in [`.env.example`](.env.example); the threat model and the list of fixed issues are in [`docs/SECURITY.md`](docs/SECURITY.md).
 
-| Endpoint | Purpose |
-| --- | --- |
-| `POST /v1/chat/completions` | OpenAI-compatible routing |
-| `POST /v1/route` | Full result: signals, estimate, plan, trace |
-| `POST /v1/route/stream` | Server-sent events for each stage (used by the UI) |
-| `POST /v1/feedback` | Mark an answer good or wrong |
-| `GET /v1/stats`, `/v1/recent`, `/v1/benchmark`, `/healthz` | Monitoring |
+| Endpoint | Who can call it | Purpose |
+| --- | --- | --- |
+| `POST /v1/session` | anyone (rate-limited) | Short-lived token for the web page |
+| `POST /v1/chat/completions` | API key or session | OpenAI-compatible routing |
+| `POST /v1/route` | API key or session | Full result: signals, estimate, plan, trace |
+| `POST /v1/route/stream` | API key or session | Server-sent events for each stage (used by the UI) |
+| `POST /v1/feedback` | the request's owner, once | Mark an answer good or wrong (queued for review) |
+| `GET /v1/my/requests`, `DELETE /v1/my/requests/{id}` | the owner | See or delete your own requests |
+| `GET /v1/stats`, `/v1/config`, `/v1/benchmark`, `/healthz` | anyone | Totals only, no questions or internals |
+| `GET /v1/recent`, `/v1/admin/reviews`, `/v1/admin/config`, `/v1/admin/spend` | admin key | Request log, feedback review, full config, spend |
 
 ## Benchmark
 
