@@ -7,8 +7,10 @@ import binascii
 import logging
 import os
 import re
+import threading
 import time
 import uuid
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 
 from .cache import CacheEntry, SemanticCache
@@ -37,6 +39,8 @@ from .tools import arithmetic_check, strip_tool_lines
 Emit = Callable[[dict], Awaitable[None]]
 log = logging.getLogger("neuroroute.router")
 
+MAX_TENANT_CACHES = 2000
+TENANT_CACHE_ENTRIES = 100
 TOOL_TIMEOUT_S = 0.5
 
 # Phrases that try to steer a grader or override instructions. Matching requests are still
@@ -91,7 +95,13 @@ class Router:
         self.estimator._relevance_bar = self.kb.relevance_bar
         self.cal = calibration or Calibration(defaults=self.s.router)
         self.planner = Planner(self.s, self.cal)
+        # Shared cache for trusted local use (eval, CLI). Web visitors and API callers each get
+        # their own small cache, so one person's answers are never served to someone else
+        # (privacy, and no cross-user cache poisoning; OWASP LLM08) and every new visitor
+        # sees the real pathway instead of someone else's cache hit.
         self.cache = SemanticCache(float(self.s.router.get("cache_similarity", 0.95)))
+        self._tenant_caches: OrderedDict[str, SemanticCache] = OrderedDict()
+        self._tenant_lock = threading.Lock()
         self.store = store if store is not None else (TraceStore() if use_store else None)
         if llm_tiebreak is None:
             llm_tiebreak = bool(self.s.router.get("llm_tiebreak", False))
@@ -131,7 +141,7 @@ class Router:
 
         # Stage 2: semantic cache
         if req.use_cache and not req.attachments and req.force_tier is None:
-            hit = self.cache.lookup(vec, req.query)
+            hit = self.cache_for(owner).lookup(vec, req.query)
             if hit:
                 entry, sim = hit
                 tr = NodeTrace(id="cache", type="cache", label="Semantic cache hit", start_ms=clock(),
@@ -232,6 +242,25 @@ class Router:
             if rec:
                 self._learn_from_feedback(rec["query"], rec["result"], good)
         return state
+
+    def cache_for(self, owner: str | None) -> SemanticCache:
+        """The caller's own cache (LRU over callers, bounded memory); the shared one for owner=None."""
+        if owner is None:
+            return self.cache
+        with self._tenant_lock:
+            c = self._tenant_caches.get(owner)
+            if c is None:
+                c = SemanticCache(self.cache.similarity, max_entries=TENANT_CACHE_ENTRIES)
+                self._tenant_caches[owner] = c
+                while len(self._tenant_caches) > MAX_TENANT_CACHES:
+                    self._tenant_caches.popitem(last=False)
+            else:
+                self._tenant_caches.move_to_end(owner)
+            return c
+
+    def cache_size(self) -> int:
+        with self._tenant_lock:
+            return len(self.cache) + sum(len(c) for c in self._tenant_caches.values())
 
     def apply_review(self, request_id: str, approve: bool) -> bool:
         """Admin decision on a pending vote: approve to learn from it, or reject it."""
@@ -341,13 +370,18 @@ class Router:
         self.estimator.add_example(query, vec, label, est.get("domain", "general"), est.get("retrieval", "none"))
         if not good:
             self.cache.remove(query)
+            with self._tenant_lock:
+                tenants = list(self._tenant_caches.values())
+            for c in tenants:
+                c.remove(query)
 
     async def _finish(self, req, result: RouteResult, send, vec=None, owner: str | None = None,
                       cacheable: bool = True) -> None:
         if (vec is not None and cacheable and result.status == "answered" and not req.attachments
                 and req.force_tier is None
                 and result.confidence >= float(self.s.router.get("cache_min_confidence", 0.8))):
-            self.cache.add(vec, CacheEntry(req.query, result.answer, result.confidence, result.tier_used))
+            self.cache_for(owner).add(vec, CacheEntry(req.query, result.answer, result.confidence,
+                                                      result.tier_used))
         if self.store:
             await asyncio.to_thread(self.store.log, req.query, result, owner)
         await send({"event": "final", "result": result.model_dump()})

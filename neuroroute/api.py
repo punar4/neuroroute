@@ -278,7 +278,7 @@ async def stats(request: Request):
     """Aggregate totals only: no request text, ids or per-user data."""
     r = router_of(request)
     data = r.store.stats() if r.store else {}
-    data["cache_entries"] = len(r.cache)
+    data["cache_entries"] = r.cache_size()
     data["memory"] = len(r.estimator.memory)
     return data
 

@@ -148,3 +148,25 @@ def test_s14_cancelled_route_stops_calling_models():
 
 def test_s17_constant_time_compare():
     assert security.constant_time_equal("abc", "abc") and not security.constant_time_equal("abc", "abd")
+
+
+def test_cache_is_per_caller():
+    """A cached answer is reused for the same caller only, never served to another visitor."""
+    r = Router(use_store=False)
+    q = "How many free ATM withdrawals do I get each month?"
+    first = asyncio.run(r.route(RouteRequest(query=q, budget=0.9), owner="alice"))
+    assert first.status == "answered"
+    again = asyncio.run(r.route(RouteRequest(query=q, budget=0.9), owner="alice"))
+    other = asyncio.run(r.route(RouteRequest(query=q, budget=0.9), owner="bob"))
+    assert again.status == "cached"
+    assert other.status != "cached"
+    assert len(r.cache) == 0            # nothing leaked into the shared cache
+
+
+def test_tenant_caches_are_bounded(monkeypatch):
+    from neuroroute import router as router_mod
+    monkeypatch.setattr(router_mod, "MAX_TENANT_CACHES", 5)
+    r = Router(use_store=False)
+    for i in range(20):
+        r.cache_for(f"user-{i}")
+    assert len(r._tenant_caches) == 5
