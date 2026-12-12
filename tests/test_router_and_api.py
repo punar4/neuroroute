@@ -122,15 +122,18 @@ def test_provider_raises_on_auth_error():
 
 @pytest.fixture(scope="module")
 def client():
+    """A client that behaves like the web page: it holds a session token."""
     from neuroroute.api import app
     with TestClient(app) as c:
+        c.headers["x-session-token"] = c.post("/v1/session").json()["token"]
         yield c
 
 
 def test_api_health_and_config(client):
-    h = client.get("/healthz").json()
-    assert h["ok"] and h["mode"] == "mock" and h["kb_chunks"] > 5
-    assert len(client.get("/v1/config").json()["tiers"]) >= 3
+    assert client.get("/healthz").json() == {"ok": True}      # no internals on a public probe
+    cfg = client.get("/v1/config").json()
+    assert len(cfg["tiers"]) >= 3 and cfg["mode"] == "demo"
+    assert "id" not in cfg["tiers"][0] and "router" not in cfg
 
 
 def test_api_openai_compatible_endpoint(client):
@@ -153,14 +156,16 @@ def test_api_stream_events_in_order(client):
 
 def test_api_feedback_and_stats(client):
     rid = client.post("/v1/route", json={"query": "how many free ATM withdrawals do I get?"}).json()["request_id"]
-    assert client.post("/v1/feedback", json={"request_id": rid, "good": True}).status_code == 200
-    assert client.post("/v1/feedback", json={"request_id": "nope", "good": True}).status_code == 404
+    ok = client.post("/v1/feedback", json={"request_id": rid, "good": True})
+    assert ok.status_code == 200 and ok.json()["review"] == "pending"
+    assert client.post("/v1/feedback", json={"request_id": rid, "good": False}).status_code == 409
+    assert client.post("/v1/feedback", json={"request_id": "abcdef123456", "good": True}).status_code == 404
     stats = client.get("/v1/stats").json()
     assert stats["requests"] >= 1 and stats["feedback"]["count"] >= 1
 
 
 def test_api_rejects_empty_messages(client):
-    assert client.post("/v1/chat/completions", json={"messages": []}).status_code == 400
+    assert client.post("/v1/chat/completions", json={"messages": []}).status_code == 422
 
 
 def test_empty_answer_counts_as_failure_and_escalates():
@@ -194,18 +199,21 @@ def test_cache_does_not_mix_up_different_numbers(router):
 
 
 def test_api_key_and_rate_limit(client, monkeypatch):
-    import neuroroute.api as api
+    from neuroroute.security import limiter
     monkeypatch.setenv("NEUROROUTE_API_KEY", "secret")
     body = {"messages": [{"role": "user", "content": "hi"}]}
-    assert client.post("/v1/chat/completions", json=body).status_code == 401
-    ok = client.post("/v1/chat/completions", json=body, headers={"Authorization": "Bearer secret"})
+    anon = {"x-session-token": ""}
+    assert client.post("/v1/chat/completions", json=body, headers=anon).status_code == 401
+    ok = client.post("/v1/chat/completions", json=body, headers={**anon, "Authorization": "Bearer secret"})
     assert ok.status_code == 200
+    bad = client.post("/v1/chat/completions", json=body, headers={**anon, "Authorization": "Bearer secreT"})
+    assert bad.status_code == 401
     monkeypatch.delenv("NEUROROUTE_API_KEY")
-    monkeypatch.setattr(api, "RATE_LIMIT_PER_MIN", 2)
-    api._hits.clear()
+    monkeypatch.setenv("NEUROROUTE_RATE_LIMIT", "2")
+    limiter.clear()
     codes = [client.post("/v1/route", json={"query": f"hello {i}"}).status_code for i in range(3)]
     assert codes == [200, 200, 429]
-    api._hits.clear()
+    limiter.clear()
 
 
 def test_results_folder_is_not_browsable(client):
