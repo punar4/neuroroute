@@ -41,7 +41,7 @@ class HashEmbedder:
         out = np.zeros((len(texts), self.dim), dtype=np.float32)
         for row, text in enumerate(texts):
             for f in self._features(text):
-                h = int(hashlib.md5(f.encode()).hexdigest()[:8], 16)
+                h = int(hashlib.md5(f.encode(), usedforsecurity=False).hexdigest()[:8], 16)  # feature hashing, not security
                 weight = 1.0 if f.startswith("c:") else 2.0
                 out[row, h % self.dim] += weight if (h >> 31) & 1 else -weight
             norm = np.linalg.norm(out[row])

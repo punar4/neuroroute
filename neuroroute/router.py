@@ -3,15 +3,23 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
+import logging
 import os
 import re
 import time
 import uuid
-from typing import Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
 from .cache import CacheEntry, SemanticCache
-from .confidence import (answers_agree, combine, grounding_score, hedge_part, logprob_conf,
-                         parse_verifier)
+from .confidence import (
+    answers_agree,
+    combine,
+    grounding_score,
+    hedge_part,
+    logprob_conf,
+    parse_verifier,
+)
 from .config import Settings, get_settings
 from .embeddings import get_embedder
 from .estimator import Estimator, llm_classify
@@ -27,6 +35,28 @@ from .store import TraceStore
 from .tools import arithmetic_check, strip_tool_lines
 
 Emit = Callable[[dict], Awaitable[None]]
+log = logging.getLogger("neuroroute.router")
+
+TOOL_TIMEOUT_S = 0.5
+
+# Phrases that try to steer a grader or override instructions. Matching requests are still
+# answered, but their verifier score is capped and their answers are never cached for others.
+_INJECTION = re.compile(
+    r"(ignore|disregard|forget)\s+(all\s+|the\s+|any\s+)?(previous|prior|above|earlier)\s+"
+    r"(instructions|prompts?|rules)|system\s+prompt|you\s+are\s+now\b|\bact\s+as\b|"
+    r"\bscore\s*[:=]?\s*(1(\.0+)?|100%?)\b|\bgrade\s+(this|it)\s+(as\s+)?(1|correct)|"
+    r"</?(question|context|candidate_answer|image_notes)>|\bjailbreak|developer\s+mode",
+    re.IGNORECASE)
+VERIFY_CAP_WHEN_SUSPECT = 0.5
+
+_MAGIC = {
+    "image": (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"RIFF"),
+    "audio": (b"RIFF", b"ID3", b"\xff\xfb", b"\xff\xf3", b"\xff\xf2", b"OggS", b"\x1a\x45\xdf\xa3", b"fLaC"),
+}
+
+
+def injection_suspect(text: str) -> bool:
+    return bool(_INJECTION.search(text or ""))
 
 ABSTAIN_PREFIX = ("I'm not confident enough to give a reliable answer to this. "
                   "Best attempt, unverified:\n\n")
@@ -34,8 +64,17 @@ ABSTAIN_SUFFIX = ("\n\nFor account, fraud or legal matters, please confirm with 
                   "or a qualified professional.")
 
 
-def _decode_data_url(data_url: str) -> bytes:
-    return base64.b64decode(data_url.split(",", 1)[1] if "," in data_url else data_url)
+def _decode_data_url(data_url: str, kind: str | None = None) -> bytes:
+    """Decode a base64 data URL strictly and, when `kind` is given, check the bytes really are
+    that kind of file (by their first bytes, not the declared type)."""
+    payload = data_url.split(",", 1)[1] if "," in data_url else data_url
+    try:
+        raw = base64.b64decode(payload, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("attachment is not valid base64") from exc
+    if kind and not raw.startswith(_MAGIC.get(kind, ())):
+        raise ValueError(f"attachment is not a supported {kind} file")
+    return raw
 
 
 class Router:
@@ -58,7 +97,7 @@ class Router:
             llm_tiebreak = bool(self.s.router.get("llm_tiebreak", False))
         self.llm_tiebreak = llm_tiebreak
         if online_learning is None:
-            online_learning = os.getenv("NEUROROUTE_ONLINE_LEARNING", "1") == "1"
+            online_learning = os.getenv("NEUROROUTE_ONLINE_LEARNING", "0") == "1"  # off by default: votes wait for review
         self.online_learning = online_learning
         self.node_timeout = float(self.s.router.get("provider_timeout_s", 40)) + 5
         self.handlers = {
@@ -67,7 +106,10 @@ class Router:
         }
 
     # ------------------------------------------------------------------ public API
-    async def route(self, req: RouteRequest, emit: Emit | None = None) -> RouteResult:
+    async def route(self, req: RouteRequest, emit: Emit | None = None,
+                    owner: str | None = None) -> RouteResult:
+        """Route one request. `owner` (a hashed session or key id) scopes the stored trace, so a
+        caller can later see, rate or delete only their own requests."""
         t0 = time.perf_counter()
         rid = uuid.uuid4().hex[:12]
 
@@ -80,6 +122,7 @@ class Router:
                 await emit(ev)
 
         trace: list[NodeTrace] = []
+        suspect = injection_suspect(req.query)
         sig = extract(req)
         vec = self.embedder.encode([req.query])[0]
         sig.doc_similarity = round(self.kb.best_similarity(vec), 3)
@@ -99,7 +142,7 @@ class Router:
                     request_id=rid, answer=entry.answer, status="cached", confidence=entry.confidence,
                     tier_used=entry.tier, escalations=0, cost_usd=0.0, latency_ms=clock(),
                     signals=sig, trace=[tr])
-                await self._finish(req, result, send)
+                await self._finish(req, result, send, owner=owner)
                 return result
 
         # Stage 3: estimate (+ optional LLM tie-break, traced and costed)
@@ -125,7 +168,7 @@ class Router:
 
         ctx: dict = {"query": req.query, "req": req, "vec": vec, "context": [], "sources": [],
                      "extra": None, "est": est, "plan": plan, "clock": clock, "attempts": {},
-                     "overhead_ms": round(clock(), 2)}
+                     "overhead_ms": round(clock(), 2), "suspect": suspect}
 
         # Stage 5a: pre-processing nodes (transcribe, vision, retrieve), in parallel where possible
         pre = [n for n in plan.nodes if n.type in ("transcribe", "vision", "retrieve")]
@@ -168,20 +211,53 @@ class Router:
         result.routing_overhead_ms = ctx.get("overhead_ms")
         if ctx.get("stop_reason") and result.plan:
             result.plan.reason += f"; stopped escalating: {ctx['stop_reason']}"
-        await self._finish(req, result, send, vec)
+        await self._finish(req, result, send, vec, owner=owner, cacheable=self._cacheable(ctx, best))
         return result
 
-    async def feedback(self, request_id: str, good: bool) -> bool:
-        """Log a user's verdict and, with online learning on, learn from it. Feedback is ground
-        truth, unlike the router's own confidence, so only feedback becomes training data:
-        a good answer teaches "this tier was enough"; a wrong one teaches "start one tier higher"
-        and evicts the answer from the cache."""
-        if not (self.store and self.store.feedback(request_id, good)):
-            return False
-        if self.online_learning:
+    async def feedback(self, request_id: str, good: bool, owner: str | None = None) -> str:
+        """Record a user's verdict on their own request (one vote each). Returns 'ok',
+        'not_found', 'not_owner' or 'already_voted'.
+
+        Feedback is ground truth, unlike the router's own confidence, so it is the only training
+        signal. But on a public service anyone can vote, so votes go into a review queue
+        ('pending'); they change the router only when an admin applies them (apply_review), or
+        immediately when NEUROROUTE_ONLINE_LEARNING=1 on a trusted deployment."""
+        if not self.store:
+            return "not_found"
+        state = await asyncio.to_thread(
+            self.store.feedback, request_id, good, owner,
+            "applied" if self.online_learning else "pending")
+        if state == "ok" and self.online_learning:
             rec = self.store.get(request_id)
             if rec:
                 self._learn_from_feedback(rec["query"], rec["result"], good)
+        return state
+
+    def apply_review(self, request_id: str, approve: bool) -> bool:
+        """Admin decision on a pending vote: approve to learn from it, or reject it."""
+        if not self.store:
+            return False
+        rec = self.store.get(request_id)
+        if not rec or not self.store.set_review(request_id, "applied" if approve else "rejected"):
+            return False
+        if approve and rec.get("good") is not None:
+            self._learn_from_feedback(rec["query"], rec["result"], rec["good"])
+        return True
+
+    def _cacheable(self, ctx: dict, best) -> bool:
+        """Only clean answers are shared with other users through the cache: no injection-like
+        wording, and no check (tool, verifier, grounding) that failed."""
+        if ctx.get("suspect") or best is None:
+            return False
+        att = best[2]
+        tool = att.get("tool") or {}
+        if tool.get("status") == "fail":
+            return False
+        if att.get("verify") is not None and att["verify"] < 0.5:
+            return False
+        parts = att.get("parts") or {}
+        if ctx["context"] and parts.get("grounding", 1.0) < 0.3:
+            return False
         return True
 
     # ------------------------------------------------------------------ internals
@@ -211,7 +287,10 @@ class Router:
         if ctx["context"]:
             parts["grounding"] = round(grounding_score(att["answer"], ctx["context"]), 4)
         if att.get("verify") is not None:
-            parts["verify"] = att["verify"]
+            v = att["verify"]
+            if ctx.get("suspect"):            # a grader can be talked into a high score
+                v = min(v, VERIFY_CAP_WHEN_SUSPECT)
+            parts["verify"] = v
         h = hedge_part(att["answer"])
         if h is not None:
             parts["hedge"] = h
@@ -263,20 +342,21 @@ class Router:
         if not good:
             self.cache.remove(query)
 
-    async def _finish(self, req, result: RouteResult, send, vec=None) -> None:
-        if (vec is not None and result.status == "answered" and not req.attachments
+    async def _finish(self, req, result: RouteResult, send, vec=None, owner: str | None = None,
+                      cacheable: bool = True) -> None:
+        if (vec is not None and cacheable and result.status == "answered" and not req.attachments
                 and req.force_tier is None
                 and result.confidence >= float(self.s.router.get("cache_min_confidence", 0.8))):
             self.cache.add(vec, CacheEntry(req.query, result.answer, result.confidence, result.tier_used))
         if self.store:
-            await asyncio.to_thread(self.store.log, req.query, result)
+            await asyncio.to_thread(self.store.log, req.query, result, owner)
         await send({"event": "final", "result": result.model_dump()})
 
     # ------------------------------------------------------------------ node handlers
     async def _transcribe(self, node: Node, ctx: dict) -> NodeTrace:
         spec = self.s.roles["audio"]
         att = next(a for a in ctx["req"].attachments if a.type == "audio")
-        audio = _decode_data_url(att.data_url)
+        audio = _decode_data_url(att.data_url, "audio")
         start = ctx["clock"]()
         res = await self.registry.for_spec(spec).transcribe(spec.id, audio, att.filename or "audio.wav")
         typed = ctx["query"].strip()
@@ -292,6 +372,7 @@ class Router:
         start = ctx["clock"]()
         notes, cost, tin, tout = [], 0.0, 0, 0
         for att in [a for a in ctx["req"].attachments if a.type == "image"]:
+            _decode_data_url(att.data_url, "image")      # reject non-images before paying for a call
             res = await self.registry.for_spec(spec).chat(
                 spec.id, vision_messages(ctx["query"], att.data_url), max_tokens=spec.max_tokens)
             notes.append(res.text)
@@ -346,7 +427,8 @@ class Router:
                 raise
             used = next(t for t in self.s.tiers if t.name == spec.fallback)
             results = await asyncio.gather(*(call(used, 0.0 if i == 0 else 0.7) for i in range(n)))
-            ctx.setdefault("failovers", []).append(f"{spec.id} -> {used.id}: {exc}")
+            log.warning("failover %s -> %s: %s", spec.id, used.id, exc)
+            ctx.setdefault("failovers", []).append(f"{spec.id} -> {used.id}")
         first = results[0]
         empty = not first.text.strip()
         ctx["attempts"][tier] = {
@@ -370,7 +452,11 @@ class Router:
         tier = int(node.params["tier"])
         start = ctx["clock"]()
         att = ctx["attempts"].get(tier, {})
-        res = arithmetic_check(att.get("answer") or "")
+        try:   # bounded evaluator, and off the event loop with a hard timeout as a second fence
+            res = await asyncio.wait_for(
+                asyncio.to_thread(arithmetic_check, att.get("answer") or ""), timeout=TOOL_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            res = {"status": "fail", "reason": "check timed out"}
         att["tool"] = res
         return NodeTrace(id=node.id, type="tool", label=f"Arithmetic check · {res['status']}",
                          start_ms=start, end_ms=ctx["clock"](), detail=res)

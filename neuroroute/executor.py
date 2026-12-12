@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Awaitable, Callable
+import logging
+from collections.abc import Awaitable, Callable
 
 from .schemas import Node, NodeTrace
 
 Handler = Callable[[Node, dict], Awaitable[NodeTrace]]
+log = logging.getLogger("neuroroute.executor")
 
 
 class DAGError(ValueError):
@@ -45,8 +47,12 @@ async def run_dag(nodes: list[Node], handlers: dict[str, Handler], ctx: dict,
         try:
             tr = await asyncio.wait_for(handlers[node.type](node, ctx), timeout=timeout_s)
         except Exception as exc:  # a failed node never crashes the request
+            # Full details go to the server log only; traces reach clients, so they get the
+            # kind of failure, never provider error text (which can echo headers or prompts).
+            from .security import public_error
+            log.warning("node %s failed: %r", node.id, exc)
             tr = NodeTrace(id=node.id, type=node.type, label=node.type, status="error",
-                           deps=node.deps, detail={"error": str(exc)[:300]})
+                           deps=node.deps, detail={"error": public_error(exc)})
         tr.deps = node.deps
         if emit:
             await emit({"event": "node_end", "node": tr.model_dump()})

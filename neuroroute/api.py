@@ -205,8 +205,8 @@ class Feedback(BaseModel):
 
 @app.post("/v1/feedback")
 async def feedback(fb: Feedback, request: Request):
-    ok = await router_of(request).feedback(fb.request_id, fb.good)
-    if not ok:
+    status = await router_of(request).feedback(fb.request_id, fb.good)
+    if status != "ok":
         raise HTTPException(404, "unknown request_id")
     return {"ok": True}
 
