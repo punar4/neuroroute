@@ -171,9 +171,8 @@ def plot(data: dict, path: Path) -> None:
     def xy(s):
         return s["avg_cost_usd"] * 1000, s["accuracy"] * 100
 
-    for s in data["systems"]:
-        if s.get("hero"):
-            continue
+    shown = [s for s in data["systems"] if not s.get("hero")]
+    for s in shown:
         x, y = xy(s)
         if "tier" in s:
             ax.scatter(x, y, s=90, color=COLORS.get(s["tier"], INK2), zorder=3)
@@ -181,7 +180,27 @@ def plot(data: dict, path: Path) -> None:
             ax.scatter(x, y, s=140, marker="*", color=INK, zorder=3)
         else:
             ax.scatter(x, y, s=70, marker="D", color=INK2, zorder=3)
-        ax.annotate(s["name"], (x, y), textcoords="offset points", xytext=(8, -4), fontsize=9, color=INK2)
+
+    # Labels: systems that land on (almost) the same point share one label instead of printing
+    # on top of each other, and labels near the right edge go to the left of their point.
+    groups: list[list[dict]] = []
+    for s in shown:
+        x, y = xy(s)
+        for g in groups:
+            gx, gy = xy(g[0])
+            if abs(np.log10(x) - np.log10(gx)) < 0.03 and abs(y - gy) < 0.8:
+                g.append(s)
+                break
+        else:
+            groups.append([s])
+    xs_all = [xy(s)[0] for s in data["systems"]] + [xy(p)[0] for pts in data["curves"].values() for p in pts]
+    right_edge = np.log10(max(xs_all)) if xs_all else 0.0
+    for g in groups:
+        x, y = xy(g[0])
+        label = " = ".join(s["name"] for s in g)
+        near_right = right_edge - np.log10(x) < 0.25
+        ax.annotate(label, (x, y), textcoords="offset points", xytext=(-10, -4) if near_right else (10, -4),
+                    ha="right" if near_right else "left", fontsize=9, color=INK2)
     styles = {"NeuroRoute (calibrated)": ("-", INK), "NeuroRoute (priors)": ("--", INK2)}
     for name, pts in data["curves"].items():
         pts = sorted(pts, key=lambda s: s["avg_cost_usd"])
@@ -204,7 +223,7 @@ def plot(data: dict, path: Path) -> None:
     title = "NeuroRoute against fixed-model baselines"
     ax.set_title(title, loc="left", color=INK, fontsize=13, fontweight="bold")
     if data["curves"]:
-        ax.legend(frameon=False, loc="lower right", labelcolor=INK)
+        ax.legend(frameon=False, loc="upper right", labelcolor=INK)
     fig.tight_layout()
     fig.savefig(path, facecolor=fig.get_facecolor())
     plt.close(fig)
