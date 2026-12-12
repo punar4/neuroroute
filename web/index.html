@@ -148,6 +148,7 @@
     .ask { position: static; }
     header, main { padding-left: 16px; padding-right: 16px; }
   }
+  h3.sub { font-size: 15px; margin: 22px 0 8px; }
 </style>
 </head>
 <body>
@@ -179,6 +180,7 @@
       </div>
       <button class="go" id="go" type="submit">Route request</button>
       <p class="hint">The map draws live as each step runs. Lines are model tiers; dashed lines are escalations.</p>
+      <p class="hint" id="privacy">Please don't enter personal or account details: this is a public demo. Questions are kept for a few days for quality checks, and only you can see yours.</p>
     </form>
 
     <div class="stage">
@@ -228,7 +230,7 @@
 
   <section class="view wide" id="view-stats" hidden>
     <h2>Usage since this server started</h2>
-    <p class="lead">Every routed request is logged. Feedback on answers is used to recalibrate the router.</p>
+    <p class="lead">Totals for everyone; the table shows only your own requests. Feedback is reviewed before it recalibrates the router.</p>
     <div id="statsBody"></div>
   </section>
 </main>
@@ -295,8 +297,32 @@ document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
   if (b.dataset.view === "bench") loadBench();
   if (b.dataset.view === "stats") loadStats();
 });
-fetch("/healthz").then((r) => r.json()).then((h) => {
-  $("#mode").textContent = h.mode === "mock" ? "Demo mode: simulated models (add API keys for live answers)" : "Live models";
+/* ---------- session: a short-lived signed token from the server, sent with every call ---------- */
+let session = null;
+async function sessionToken(force = false) {
+  if (force || !session || session.expires_at * 1000 < Date.now() + 60_000) {
+    const r = await fetch("/v1/session", {method: "POST"});
+    if (!r.ok) throw new Error(r.status === 429 ? "Too many new sessions from your network. Wait a minute and try again." : "Couldn't start a session.");
+    session = await r.json();
+  }
+  return session.token;
+}
+async function api(path, opts = {}, retry = true) {
+  const headers = {...(opts.headers || {}), "x-session-token": await sessionToken()};
+  const r = await fetch(path, {...opts, headers});
+  if (r.status === 401 && retry) { await sessionToken(true); return api(path, opts, false); }
+  return r;
+}
+async function errorText(r) {
+  try { const j = await r.json(); return j.detail || j.message || `The server returned ${r.status}.`; }
+  catch { return `The server returned ${r.status}.`; }
+}
+let feedbackOn = true;
+fetch("/v1/config").then((r) => r.json()).then((c) => {
+  $("#mode").textContent = c.mode === "demo" ? "Demo mode: simulated models (add API keys for live answers)" : "Live models";
+  feedbackOn = c.feedback_enabled !== false;
+  if (!feedbackOn) document.querySelectorAll(".feedback button").forEach((b) => b.hidden = true);
+  if (c.privacy?.retention_days) $("#privacy").textContent = `Please don't enter personal or account details: this is a public demo. Questions are deleted after ${c.privacy.retention_days} days, and only you can see yours.`;
 }).catch(() => {});
 
 /* ---------- the transit map ---------- */
@@ -410,8 +436,8 @@ $("#ask").onsubmit = async (e) => {
   draw();
   const body = {query, budget: Number($("#budget").value), attachments: attachment ? [{type: "image", data_url: attachment}] : []};
   try {
-    const resp = await fetch("/v1/route/stream", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-    if (!resp.ok) throw new Error(`The server returned ${resp.status}. Check the server log.`);
+    const resp = await api("/v1/route/stream", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    if (!resp.ok) throw new Error(await errorText(resp));
     const reader = resp.body.getReader(), dec = new TextDecoder();
     let buf = "";
     while (true) {
@@ -454,12 +480,13 @@ function handle(ev) {
       break;
     case "final": showResult(ev.result); break;
     case "error":
-      $("#mapBox").insertAdjacentHTML("beforeend", `<p class="empty" style="color:var(--bad);padding:10px">Routing failed: ${esc(ev.message)}</p>`);
+      $("#mapBox").insertAdjacentHTML("beforeend", `<p class="empty" style="color:var(--bad);padding:10px">${esc(ev.message || "Routing failed.")}${ev.ref ? ` (reference ${esc(ev.ref)})` : ""}</p>`);
       break;
   }
 }
 function showResult(r) {
   lastResult = r;
+  document.querySelectorAll(".feedback button").forEach((x) => { x.disabled = false; x.hidden = !feedbackOn; });
   const ends = r.status === "cached" ? ["cache"] :
     (r.tier_used ? [[`verify_t${r.tier_used}`, `tool_t${r.tier_used}`, `generate_t${r.tier_used}`].find((x) => nodes.has(x))] : order.slice(-1));
   upsert({id: "answer", type: "answer", deps: ends, status: r.status,
@@ -495,9 +522,12 @@ function showResult(r) {
 }
 document.querySelectorAll(".feedback button").forEach((b) => b.onclick = async () => {
   if (!lastResult) return;
-  const r = await fetch("/v1/feedback", {method: "POST", headers: {"Content-Type": "application/json"},
+  const r = await api("/v1/feedback", {method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({request_id: lastResult.request_id, good: b.dataset.good === "1"})});
-  $("#fbMsg").textContent = r.ok ? "Feedback saved. It's used at the next recalibration." : "Feedback wasn't saved: the request isn't in the log.";
+  if (r.ok) document.querySelectorAll(".feedback button").forEach((x) => x.disabled = true);
+  $("#fbMsg").textContent = r.ok ? "Thanks. Feedback is reviewed before it changes the router."
+    : r.status === 409 ? "You've already rated this answer."
+    : r.status === 403 ? "Feedback is paused on this demo." : await errorText(r);
 });
 
 /* ---------- benchmark + stats ---------- */
@@ -518,7 +548,9 @@ async function loadBench() {
 }
 async function loadStats() {
   const s = await (await fetch("/v1/stats")).json();
-  const recent = await (await fetch("/v1/recent")).json();
+  // Only this browser session's own requests; nobody can see anyone else's questions.
+  let recent = [];
+  try { const rr = await api("/v1/my/requests?limit=20"); if (rr.ok) recent = await rr.json(); } catch {}
   const m = (label, value, note) => `<div class="card"><div class="metric"><span>${label}</span><b>${value}</b><small>${note}</small></div></div>`;
   $("#statsBody").innerHTML = `<div class="stat-grid">
     ${m("Requests", s.requests ?? 0, `${s.cache_entries ?? 0} answers cached`)}
@@ -526,8 +558,9 @@ async function loadStats() {
     ${m("Average latency", Math.round(s.avg_latency_ms ?? 0) + " ms", `${(s.avg_escalations ?? 0).toFixed(2)} escalations per request`)}
     ${m("Router memory", s.memory ?? 0, "labelled examples the estimator learns from")}
   </div>
+  <h3 class="sub">Your requests in this session</h3>
   <table><thead><tr><th>Request</th><th>Status</th><th>Tier</th><th>Confidence</th><th>Latency</th></tr></thead><tbody>
-  ${recent.map((r) => `<tr><td>${esc(r.query.slice(0, 70))}</td><td>${esc(r.status)}</td><td>${r.tier ?? ""}</td><td>${(r.confidence ?? 0).toFixed(2)}</td><td>${Math.round(r.latency)} ms</td></tr>`).join("") || `<tr><td colspan="5">No requests yet. Route one from the Live router tab.</td></tr>`}
+  ${recent.map((r) => `<tr><td>${esc(r.query.slice(0, 70))}</td><td>${esc(r.status)}</td><td>${r.tier ?? ""}</td><td>${(r.confidence ?? 0).toFixed(2)}</td><td>${Math.round(r.latency)} ms</td></tr>`).join("") || `<tr><td colspan="5">No requests from you yet. Route one from the Live router tab.</td></tr>`}
   </tbody></table>`;
 }
 </script>
