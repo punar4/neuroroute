@@ -3,30 +3,49 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 NodeType = Literal["cache", "transcribe", "vision", "retrieve", "generate", "tool", "verify"]
 
 
+import os
+import re
+
 MAX_QUERY_CHARS = 8000
-MAX_ATTACHMENT_CHARS = 7_000_000   # ~5 MB of base64
+# Attachments are decoded in memory, so the public limit is deliberately small; raise it with
+# NEUROROUTE_MAX_ATTACHMENT_MB on a deployment with more RAM.
+MAX_ATTACHMENT_MB = float(os.getenv("NEUROROUTE_MAX_ATTACHMENT_MB", "3"))
+MAX_ATTACHMENT_CHARS = int(MAX_ATTACHMENT_MB * 1024 * 1024 * 4 / 3) + 64   # base64 overhead
+MAX_ATTACHMENTS = 2
+_DATA_URL = {
+    "image": re.compile(r"^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$"),
+    "audio": re.compile(r"^data:audio/(wav|x-wav|wave|mpeg|mp3|webm|ogg|flac);base64,[A-Za-z0-9+/=\s]+$"),
+}
 
 
 class Attachment(BaseModel):
     type: Literal["image", "audio"]
     data_url: str = Field(max_length=MAX_ATTACHMENT_CHARS,
-                          description="base64 data URL, e.g. data:image/png;base64,....")
+                          description="base64 data URL, e.g. data:image/png;base64,.... "
+                                      "Remote URLs are not accepted.")
     filename: str | None = Field(None, max_length=200)
+
+    @model_validator(mode="after")
+    def _check_data_url(self):
+        if not _DATA_URL[self.type].match(self.data_url[:64] + "A" if len(self.data_url) > 64 else self.data_url):
+            raise ValueError(f"{self.type} attachments must be a base64 data URL of a supported type")
+        return self
 
 
 class RouteRequest(BaseModel):
     query: str = Field(max_length=MAX_QUERY_CHARS)
-    attachments: list[Attachment] = Field(default_factory=list, max_length=4)
+    attachments: list[Attachment] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
     budget: float = Field(0.5, ge=0.0, le=1.0,
                           description="0 = cheapest acceptable, 1 = best quality regardless of cost")
-    max_latency_ms: int | None = None
+    max_latency_ms: int | None = Field(None, ge=100, le=120_000)
     use_cache: bool = True
-    force_tier: int | None = Field(None, description="Pin one tier (used for baselines)")
+    force_tier: int | None = Field(None, ge=1, le=10,
+                                   description="Pin one tier (benchmarks; admin-only over HTTP)")
     no_escalation: bool = False
 
 

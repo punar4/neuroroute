@@ -4,7 +4,10 @@ import time
 
 import pytest
 
+from neuroroute.schemas import Attachment
 from neuroroute.tools import arithmetic_check, safe_eval
+
+PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 32).decode()
 
 
 @pytest.mark.parametrize("expr", [
@@ -34,3 +37,11 @@ def test_s9_untrusted_text_is_delimited():
     gen = generate_messages("What is 2+2?")
     assert "say so instead of guessing" not in gen[0]["content"]     # B1: no context, no refusal rule
     assert "say so instead of guessing" in generate_messages("q", ["ctx"])[0]["content"]
+
+
+def test_s11_attachments_must_be_data_urls():
+    with pytest.raises(ValueError):
+        Attachment(type="image", data_url="data:text/html;base64,PGh0bWw+")
+    with pytest.raises(ValueError):
+        Attachment(type="image", data_url="https://169.254.169.254/latest/meta-data")
+    assert Attachment(type="image", data_url=PNG)
