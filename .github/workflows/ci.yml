@@ -1,16 +1,44 @@
-name: tests
+name: ci
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
       - name: Install (without the heavy embedding model; tests use the hashing embedder)
         run: |
           grep -v sentence-transformers requirements.txt > /tmp/req.txt
           pip install -r /tmp/req.txt pytest
       - name: Run tests (mock models, offline)
+        env:
+          NEUROROUTE_EMBEDDER: hash
         run: pytest -q
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install tools
+        run: pip install ruff "bandit[toml]" pip-audit
+      - name: Lint (ruff)
+        run: ruff check neuroroute tests eval scripts
+      - name: Static security scan (bandit, medium+ severity)
+        run: bandit -q -r neuroroute -ll -c pyproject.toml
+      - name: Known-vulnerable dependencies (pip-audit)
+        run: |
+          pip-audit -r requirements-deploy.txt --strict
+      - name: No secrets or backups committed
+        run: |
+          ! git ls-files | grep -E '(^|/)\.env$|\.bak$|\.sqlite$'
+          ! git grep -nE '(gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|sk-ant-[A-Za-z0-9-]{20,})' -- . ':!tests'

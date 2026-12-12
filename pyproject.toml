@@ -7,3 +7,25 @@ requires-python = ">=3.10"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+# pyflakes, syntax errors, bugbear, bandit-style security checks
+select = ["F", "E9", "B", "S"]
+ignore = [
+  "B008",  # FastAPI's Depends()/Query() in defaults is the framework's idiom
+  "S101",  # assert is fine in tests
+  "B905",  # zip() without strict= (all zips here pair same-length lists)
+  "S311",  # random is used for simulation and sampling, never for secrets
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B"]
+"eval/*" = ["S"]
+"scripts/*" = ["S", "E402"]
+
+[tool.bandit]
+exclude_dirs = ["tests", "eval", "scripts"]

@@ -6,3 +6,9 @@ __pycache__/
 data/traces.sqlite
 data/eval_images/
 results/recordings.jsonl
+# backups and runtime data
+*.bak
+*.orig
+data/traces.sqlite*
+data/*.sqlite-journal
+.ruff_cache/
