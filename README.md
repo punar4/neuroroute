@@ -41,7 +41,7 @@
 | **67% lower cost** than always-large | 95% bootstrap interval: 57% to 78% |
 | **1.4 ms** to decide each route | before any model call |
 | **0 model calls** for repeated questions | semantic cache |
-| **38 tests**, Docker, CI | runs fully offline in mock mode |
+| **81 tests**, Docker, CI | runs fully offline in mock mode |
 
 ## What it decides, for every request
 
